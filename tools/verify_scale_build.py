@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_source_encoding import check_file, tracked_sources
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "external", "IEG_Code", "code", "WLServerTest")
+SRC = os.path.join(ROOT, "src", "WLServerTest")
 CPP = os.path.join(SRC, "WLServerTestDlg.cpp")
 H = os.path.join(SRC, "WLServerTestDlg.h")
 RC = os.path.join(SRC, "WLServerTest.rc")

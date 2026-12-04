@@ -12,7 +12,7 @@
 #
 # 环境变量覆盖（适配特殊环境）：
 #   $env:MSBUILD_EXE      明确指定 MSBuild.exe 路径，跳过自动探测
-#   $env:WLNETCOMM_DLL    明确指定 WLNetComm.dll 来源（默认仓库 external/.../bin/Release/x64）
+#   $env:WLNETCOMM_DLL    明确指定 WLNetComm.dll 来源（默认仓库 src/bin/Release/x64）
 
 [CmdletBinding()]
 param(
@@ -31,11 +31,11 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot  = Split-Path -Parent $ScriptDir
 Set-Location $RepoRoot
 
-$Project   = Join-Path $RepoRoot 'external\IEG_Code\code\WLServerTest\WLServerTest.vcxproj'
-$BuildOut  = Join-Path $RepoRoot ("external\IEG_Code\code\WLServerTest\$Platform\$Configuration")
+$Project   = Join-Path $RepoRoot 'src\WLServerTest\WLServerTest.vcxproj'
+$BuildOut  = Join-Path $RepoRoot ("src\WLServerTest\$Platform\$Configuration")
 $PublishDir = Join-Path $RepoRoot 'artifacts\WLServerTestPublish'
-$DllSrc    = if ($env:WLNETCOMM_DLL) { $env:WLNETCOMM_DLL } else { Join-Path $RepoRoot 'external\IEG_Code\code\bin\Release\x64\WLNetComm.dll' }
-$IniSrc    = Join-Path $RepoRoot 'external\IEG_Code\code\WLServerTest\WLServerTest.ini'
+$DllSrc    = if ($env:WLNETCOMM_DLL) { $env:WLNETCOMM_DLL } else { Join-Path $RepoRoot 'src\bin\Release\x64\WLNetComm.dll' }
+$IniSrc    = Join-Path $RepoRoot 'src\WLServerTest\WLServerTest.ini'
 
 if (-not (Test-Path $Project)) {
     Write-Host "[FATAL] 找不到工程文件: $Project" -ForegroundColor Red
@@ -156,7 +156,7 @@ if (Test-Path $DllSrc) {
 }
 
 # RawPacketEngine.dll：与 WLServerTest 同目录的 bin\Release\x64
-$rawDll = Join-Path $RepoRoot 'external\IEG_Code\code\bin\Release\x64\RawPacketEngine.dll'
+$rawDll = Join-Path $RepoRoot 'src\bin\Release\x64\RawPacketEngine.dll'
 if (Test-Path $rawDll) { Copy-Item -Force $rawDll $PublishDir }
 
 if (Test-Path $IniSrc)  { Copy-Item -Force $IniSrc $PublishDir }

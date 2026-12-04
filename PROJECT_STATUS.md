@@ -1,6 +1,6 @@
 # WLServerTest 项目状态文档
 
-> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-11-17（**`main` 主线已转正为 V6.9.2，tag `v6.9.2`**；V6.9.0 已完成 2000 台 / 2000 EPS / 6h 实机压测稳定）。
+> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-12-04（**源码目录已从 `external/IEG_Code/code/` 迁出至 `src/`**，编译依赖随迁，`external/` 老树可整体删除；主线仍为 V6.9.2，tag `v6.9.2`）。
 
 ---
 
@@ -34,17 +34,22 @@ WLServerTest 是一款 C++ MFC 桌面工具，用于模拟 IEG 终端安全管�
 
 ```
 D:\Development\IEGPerTest/
-├── external/IEG_Code/code/WLServerTest/   ← 核心源码目录
-│   ├── WLServerTest.cpp / .h              ← 程序入口
-│   ├── WLServerTestDlg.cpp / .h           ← 主对话框逻辑（核心修改区）
-│   ├── SendInfoToServer.cpp               ← 策略上传函数实现（29 个模块）
-│   ├── WLServerTest.rc                    ← 资源文件（含版本号、对话框布局）
-│   ├── resource.h                         ← 控件 ID 定义
-│   ├── policies/                          ← 28 个策略模板 JSON（随发布包交付）
-│   ├── clientConfig.json                  ← 客户端默认配置模板
-│   ├── WLServerTest.ini                   ← 运行时配置
-│   ├── build_verify.bat                   ← Release x64 编译脚本
-│   └── x64/Release/                       ← 编译输出目录
+├── src/                                   ← 项目源码与编译依赖（2026-12-04 迁出 external 树）
+│   ├── WLServerTest/                      ← 核心源码目录
+│   │   ├── WLServerTest.cpp / .h          ← 程序入口
+│   │   ├── WLServerTestDlg.cpp / .h       ← 主对话框逻辑（核心修改区）
+│   │   ├── SendInfoToServer.cpp           ← 策略上传函数实现（29 个模块）
+│   │   ├── WLServerTest.rc                ← 资源文件（含版本号、对话框布局）
+│   │   ├── resource.h                     ← 控件 ID 定义
+│   │   ├── policies/                      ← 28 个策略模板 JSON（随发布包交付）
+│   │   ├── clientConfig.json              ← 客户端默认配置模板
+│   │   ├── WLServerTest.ini               ← 运行时配置
+│   │   ├── build_verify.bat               ← Release x64 编译脚本
+│   │   └── x64/Release/                   ← 编译输出目录
+│   ├── common/ WLNetComm/ include/        ← 编译依赖（老 IEG 树精选，仅本地不入库）
+│   ├── lib/                               ← 链接库（Release/x64 8 个 .lib + lib/x64 zlibstat + boost_regex）
+│   ├── bin/Release/x64/                   ← WLNetComm.dll / RawPacketEngine.dll
+│   └── WLCData/ WLCConfig/ WLBaseModule/ WLCUDisk/ WLLoginUI/ WLScan/  ← 散头文件
 ├── pack_fix5.py                           ← 打包脚本（生成 zip 发布包）
 ├── artifacts/                             ← 打包产物输出目录
 ├── PROJECT_STATUS.md                      ← 本文档
@@ -58,7 +63,7 @@ D:\Development\IEGPerTest/
 ### 4.1 编译（Release x64）
 
 ```bash
-cd external/IEG_Code/code/WLServerTest
+cd src/WLServerTest
 cmd //c "build_verify.bat"
 ```
 
@@ -245,3 +250,4 @@ python pack_fix5.py
 - `2026-11-17` | 账号: 当前会话 | **发布 V6.9.2**（本分支专用，`main` V6.8.1 不变；继 V6.9.1 之后的全部改动，用户用 VS2022 打开 `WLServerTest.vcxproj` 后手动调整界面并打包验证）：① **主对话框 UI 布局调整**——`WLServerTest.rc` 的 `IDD_WLSERVERTEST_DIALOG` 约 42 处控件坐标变化，含日志区按钮下移（`IDC_BUTTON_LOG_ADD` y375→436、`IDC_BUTTON_LOG_STOP` y375→435）、白名单区按钮下移（上传/停止/预览 y232→260、并发输入 y214→236）、心跳区按钮与上传配置按钮微调、多个分类复选框宽度收窄（如 `IDC_CAT_MANDATORY_ACCESS`/`IDC_CAT_OUTBOUND` 87→64 等）；② **VS 资源编辑器规范化**——`WLServerTest.rc` 由 CONTROL 十六进制样式改写为符号样式（BS_AUTOCHECKBOX/LTEXT/GROUPBOX/DEFPUSHBUTTON 等）、段落重排，控件 ID 与标题均保留；VS 同时自动补全 `WLServerTest.vcxproj` 的 manifest 引用与 `WLServerTest.vcxproj.filters` 中 4 个已有 cpp 条目（LogCategoryHelpDlg/RawPacketDlg/WhitelistPreviewDlg/VersionManagementDlg），均为安全变更；③ **清理残留控件引用**——手动删除的 `IDC_STATIC_HB_BADGE`（TCP/Windows 徽标）仍有 1 处 DDX 绑定 + 3 处 `SetWindowText`（`WLServerTestDlg.cpp`）与 1 处成员声明（`WLServerTestDlg.h`），会导致 MFC 启动时绑定不存在控件抛异常，按用户选择从代码移除，共删 5 行；另排查确认 `IDC_LIST_HEARTBEAT_ListShowWindow` 等 4 个缺失 ID 为 V6.9.1 历史遗留、非本次引入；④ **版本号前进一步**——`WLServerTest.rc` 5 处、`pack_fix5.py` 包名、`tools/verify_scale_build.py` 检查项同步到 `V6.9.2` / `6,9,2,0` / `6, 9, 2, 0`，README 当前 checkout 与版本历史、专项实施说明版本引用、本文件头部与当前版本同步。验证：编码守卫 27 文件无 `EF BF BD`/BOM；编译 `BUILD_EXITCODE=0`；exe CAPTION V6.9.2(UTF-16LE)=1、V6.9.1=0、HB_BADGE 引用=0；`artifacts/WLServerTest_V6.9.2.zip` 32 文件；`verify_scale_build.py` 静态检查通过。备份 `.tmp/WLServerTest_*_v692_backup.*`（gitignore，未入库）。影响文件：`WLServerTest.rc`、`WLServerTest.vcxproj`、`WLServerTest.vcxproj.filters`、`WLServerTestDlg.cpp/.h`、`pack_fix5.py`、`tools/verify_scale_build.py`、`README.md`、`PROJECT_STATUS.md`、`docs/改造-单机2000台规模化实施说明.md`（如同步）。**未做实机压测（注：该状态已于本日稍后被用户实测更新，见下条）**。
 - `2026-11-17` | 账号: 当前会话 | **主干转正 + 打 tag**：应用户要求，将 `refactor/scale-2000-per-host`（`fcfee3b`）以 `--ff-only` 快进合并到 `main`（`96e89a1`→`fcfee3b`，17 文件），并创建 annotated tag `v6.9.2`（对齐 `v6.8.1` 命名），已推送 `main` 与 tag。远程默认分支仍为 `main`（内容已更新为 V6.9.2），改造分支保留。影响：分支结构与 tag，未改代码。
 - `2026-11-17` | 账号: 当前会话 | **实机压测结果回填（用户实测，V6.9.0）**：用户以 **2000 台模拟上线 + 1000 台×1 条威胁检测、合计 2000 EPS，连续运行 6 小时稳定**（无掉线/无异常）。结论：规模化改造的**注册上线路径**（R1 动态 socket 表 / R5 注册 32 并发 / R3 优先级）与**威胁日志路径**（R2a 心跳 20 终端/线程 / R3 日志心跳同级优先级 / R6 重连 socket 发布）在 2000 台 / 2000 EPS 下**已实测通过**；评估报告 §6.4 此前"高风险外推、需实测证伪"的判定，**就这两条路径已被实测证伪**（外推成立）。**如实记录验证边界、不得扩大解释**：① 实测版本为 V6.9.0，V6.9.1/V6.9.2 未改规模化核心逻辑但未单独再跑 6h；② **配置上传路径未纳入本次实测**——V6.9.1 曾在 2000 主机 / 2000 EPS / 5h 下最终失败约 48.75%（`1025/975/1025`），仍是已知短板，需按前述方向（线程池化 + 队列扩容 + 分模块部分成功 + 去重）修复后复测；③ 未做 24h soak、未做平台侧 Flume 入库比对，"稳定"仅为工具侧运行观察；④ 白名单上传、HTTPS 策略拉取等路径未在该规模验证；⑤ per-socket 发送锁未加，2000 EPS 下未观察到碰撞但竞态风险仍在。同步更新：README 开头状态、实施说明 §3/§3.1/§4/§5、PROJECT_STATUS 头部与第 1 节。影响文件：`README.md`、`PROJECT_STATUS.md`、`docs/改造-单机2000台规模化实施说明.md`。**用户指示不打新 tag**（沿用 `v6.9.2`）。
+- `2026-12-04` | 账号: 当前会话 | **目录结构迁移：源码从 `external/IEG_Code/code/` 迁出至 `src/`（未改任何源码逻辑、未变更版本号）**。背景：`external/IEG_Code/code/` 是约 100 模块的老 IEG 代码树，仅 `WLServerTest/` 被仓库跟踪，其余依赖目录只存在于本地磁盘；为让用户可安全删除老树，将编译依赖闭包整体随迁。迁移方式（保持 `../` 相对布局，**vcxproj 与源码零改动**）：① `git mv external/IEG_Code/code/WLServerTest src/WLServerTest`（64 个跟踪文件保留历史）；② `mv common/ WLNetComm/ include/` → `src/`；③ 精选拷贝（仅本地不入库）：`lib/Release/x64/` 8 个 .lib、`lib/x64/zlibstat.lib` + `lib/x64/boost/libboost_regex-vc142-mt-s-x64-1_72.lib`、`bin/Release/x64/` WLNetComm.dll + RawPacketEngine.dll、散头文件 `WLCData/{WLSecModLogProcess,wlthread}.h`、`WLCConfig/WLOSUserManage.h`、`WLBaseModule/WLMetaData.h`、`WLCUDisk/PeripheralDevice/{xUSBRule,DevInfo,LinuxOs,WindowsOs}.h`、`WLLoginUI/crypto/sha1.h`、`WLScan/VirusLevelHelper.h`。脚本同步更新：`build_verify.bat`（cd 路径 + 守卫相对路径）、`pack_fix5.py`、`scripts/build_wlservertest.ps1`（5 处）、`tools/check_source_encoding.py`、`tools/verify_scale_build.py`、`.gitignore`（external 白名单段重写为 `src/*` + `!src/WLServerTest/` 段）。验证：编码守卫 27 文件 [OK]；`build_wlservertest.ps1` Release|x64 编译链接通过（exe 版本 6,9,2,0）；`verify_scale_build.py` 16/16 通过；`pack_fix5.py` 重出 32 文件 zip。**验证边界**：仅验证 Release|x64（构建脚本所用配置）；Debug / Win32 / 64bitST 配置引用的 `lib/Debug`、`bin/Release`（32 位）等未随迁，如需这些配置需再补。影响文件：`src/` 整体（git mv）、`.gitignore`、`pack_fix5.py`、`scripts/build_wlservertest.ps1`、`tools/check_source_encoding.py`、`tools/verify_scale_build.py`、`src/WLServerTest/build_verify.bat`（未跟踪文件）、`README.md`、`PROJECT_STATUS.md`。`external/` 剩余老树自此不再被构建引用，可整体删除。

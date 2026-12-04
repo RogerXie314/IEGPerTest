@@ -2,13 +2,13 @@ import os
 import shutil
 import zipfile
 
-src_dir = r"D:/Development/IEGPerTest/external/IEG_Code/code/WLServerTest/x64/Release"
+src_dir = r"D:/Development/IEGPerTest/src/WLServerTest/x64/Release"
 artifact_dir = r"D:/Development/IEGPerTest/artifacts"
 pack_name = "WLServerTest_V6.9.2"
 pack_dir = os.path.join(artifact_dir, pack_name)
 
 # Project root
-proj_root = r"D:/Development/IEGPerTest/external/IEG_Code/code/WLServerTest"
+proj_root = r"D:/Development/IEGPerTest/src/WLServerTest"
 
 # Clean/create pack directory
 if os.path.exists(pack_dir):

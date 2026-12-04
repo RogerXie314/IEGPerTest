@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "external", "IEG_Code", "code", "WLServerTest")
+SRC = os.path.join(ROOT, "src", "WLServerTest")
 MARKER = b"\xef\xbf\xbd"
 BOM = b"\xef\xbb\xbf"
 EXTS = (".cpp", ".h", ".rc", ".bat")
@@ -29,7 +29,7 @@ EXTS = (".cpp", ".h", ".rc", ".bat")
 def tracked_sources():
     try:
         out = subprocess.check_output(
-            ["git", "ls-files", "external/IEG_Code/code/WLServerTest"],
+            ["git", "ls-files", "src/WLServerTest"],
             cwd=ROOT, stderr=subprocess.DEVNULL).decode("utf-8", "replace")
     except Exception:
         out = ""

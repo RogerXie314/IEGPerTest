@@ -13,32 +13,19 @@ temp/
 .venv/
 .kiro/
 **/__pycache__/
-src/NativeEngine/build/
-src/NativeSender/build/
-src/RawPacketEngine/build/
 
-# Whitelist: WLServerTest source code (老工具 V5.0 改造分支 wlservertest-v5)
-!external/
-external/*
-!external/IEG_Code/
-external/IEG_Code/*
-!external/IEG_Code/code/
-external/IEG_Code/code/*
-!external/IEG_Code/code/WLServerTest/
-external/IEG_Code/code/WLServerTest/*
-!external/IEG_Code/code/WLServerTest/*.cpp
-!external/IEG_Code/code/WLServerTest/*.h
-!external/IEG_Code/code/WLServerTest/*.rc
-!external/IEG_Code/code/WLServerTest/*.vcxproj
-!external/IEG_Code/code/WLServerTest/*.vcxproj.filters
-!external/IEG_Code/code/WLServerTest/*.sln
-!external/IEG_Code/code/WLServerTest/*.ini
-!external/IEG_Code/code/WLServerTest/*.dll
-!external/IEG_Code/code/WLServerTest/res/
-external/IEG_Code/code/WLServerTest/res/*
-!external/IEG_Code/code/WLServerTest/res/*.ico
-!external/IEG_Code/code/WLServerTest/res/*.rc2
-!external/IEG_Code/code/WLServerTest/res/*.manifest
+# src/ 只放行 WLServerTest 源码；依赖目录（common/include/lib/bin 等）仅本地保留
+src/*
+!src/WLServerTest/
+src/WLServerTest/*
+!src/WLServerTest/*.cpp
+!src/WLServerTest/*.h
+!src/WLServerTest/*.rc
+!src/WLServerTest/*.vcxproj
+!src/WLServerTest/*.vcxproj.filters
+!src/WLServerTest/*.sln
+!src/WLServerTest/*.ini
+!src/WLServerTest/*.dll
 
 dump/
 build_wlservertest.log
@@ -50,17 +37,20 @@ build_wlservertest.log
 .workbuddy/
 
 # --- 源码目录内的备份与 VS 临时文件（本地保留，不进仓库） ---
-external/IEG_Code/code/WLServerTest/Backup*/
-external/IEG_Code/code/WLServerTest/.bak_cfg_upload/
-external/IEG_Code/code/WLServerTest/*.bak
-external/IEG_Code/code/WLServerTest/*.bak_*
-external/IEG_Code/code/WLServerTest/*.backup
-external/IEG_Code/code/WLServerTest/*.decoded.txt
-external/IEG_Code/code/WLServerTest/*.aps
-external/IEG_Code/code/WLServerTest/UpgradeLog.htm
-external/IEG_Code/code/WLServerTest/x64/
-external/IEG_Code/code/WLServerTest/Release/
+src/WLServerTest/Backup*/
+src/WLServerTest/*.bak
+src/WLServerTest/*.bak_*
+src/WLServerTest/*.backup
+src/WLServerTest/*.decoded.txt
+src/WLServerTest/*.aps
+src/WLServerTest/x64/
+src/WLServerTest/Release/
 
-# policies/*.json 属于发布包内容，需可跟踪（新增模板不要被忽略）
-!external/IEG_Code/code/WLServerTest/policies/
-!external/IEG_Code/code/WLServerTest/policies/*.json
+# res/ 与 policies/*.json 属于仓库内容，需可跟踪（新增模板不要被忽略）
+!src/WLServerTest/res/
+src/WLServerTest/res/*
+!src/WLServerTest/res/*.ico
+!src/WLServerTest/res/*.rc2
+!src/WLServerTest/res/*.manifest
+!src/WLServerTest/policies/
+!src/WLServerTest/policies/*.json

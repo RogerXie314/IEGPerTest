@@ -70,17 +70,17 @@ pwsh -File scripts\build_wlservertest.ps1
 **备用：源码内批处理**（硬编码 VS2022 Professional 路径，仅本机可用）
 
 ```bat
-cd external\IEG_Code\code\WLServerTest
+cd src\WLServerTest
 build_verify.bat            :: 成功标志 BUILD_EXITCODE=0
 ```
 
-产物：`external/IEG_Code/code/WLServerTest/x64/Release/WLServerTest.exe`
+产物：`src/WLServerTest/x64/Release/WLServerTest.exe`
 
 **手动 MSBuild**：
 
 ```powershell
 & 'C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe' `
-  external\IEG_Code\code\WLServerTest\WLServerTest.vcxproj `
+  src\WLServerTest\WLServerTest.vcxproj `
   /p:Configuration=Release /p:Platform=x64 /m
 ```
 
@@ -98,7 +98,7 @@ python pack_fix5.py
 - 输出：`artifacts/WLServerTest_V6.8.1/` 与 `artifacts/WLServerTest_V6.8.1.zip`
 - 校验：zip 内**文件数应为 32 个**
 
-**部署**（无需安装运行时）：把发布目录整目录拷到目标机器，双击 `WLServerTest.exe`。若启动提示缺 `WLNetComm.dll`，从 `external/IEG_Code/code/bin/Release/x64/` 拷入同目录。
+**部署**（无需安装运行时）：把发布目录整目录拷到目标机器，双击 `WLServerTest.exe`。若启动提示缺 `WLNetComm.dll`，从 `src/bin/Release/x64/` 拷入同目录。
 
 ---
 
@@ -181,7 +181,7 @@ python pack_fix5.py
 README.md                       # 本文件
 PROJECT_STATUS.md               # 项目状态 / 变更日志（每次修改必须同步）
 
-external/IEG_Code/code/
+src/
   ├── WLServerTest/             # ★ 主推工具源码
   │     ├── WLServerTestDlg.cpp/.h    # 主对话框逻辑（核心修改区）
   │     ├── SendInfoToServer.cpp/.h   # 日志 / 心跳 / 策略上传报文构造
@@ -190,11 +190,14 @@ external/IEG_Code/code/
   │     ├── RawPacketDlg.cpp          # 攻击报文窗口
   │     ├── policies/*.json           # 28 个策略模块模板（随包交付）
   │     └── clientConfig.json         # 主配置模板
-  └── （其余 IEG 模块作为依赖参考：WLNetComm / WLProtect / common 等）
+  ├── common/ WLNetComm/ include/     # 编译依赖（老 IEG 树精选，仅本地不入库）
+  ├── lib/                            # 链接库（8 个 .lib + zlibstat + boost_regex，仅本地）
+  ├── bin/Release/x64/                # WLNetComm.dll / RawPacketEngine.dll（仅本地）
+  └── WLCData/ WLCConfig/ WLBaseModule/ WLCUDisk/ WLLoginUI/ WLScan/  # 散头文件（仅本地）
 
 artifacts/
-  ├── WLServerTest_V6.8.1/      # 发布产物目录
-  └── WLServerTest_V6.8.1.zip   # 发布包（32 文件）
+  ├── WLServerTest_V6.9.2/      # 发布产物目录
+  └── WLServerTest_V6.9.2.zip   # 发布包（32 文件）
 
 docs/                           # 项目文档 / 评估报告 / 看板
 tools/                          # Python 白名单解析工具（CLI + GUI）
