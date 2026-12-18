@@ -12,6 +12,7 @@
 
 // CWLServerTestDlg ?????
 class  CWLServerTestDlg;
+class CControlServer;
 extern CWLServerTestDlg* g_WLServerTestDlg;
 class CSendInfoToServer;
 
@@ -401,5 +402,13 @@ public:
     afx_msg void OnBnClickedWlFileChooseButton();
 	afx_msg void OnBnClickedUnselectAll();
 	afx_msg void OnBnClickedDebug();
+
+	// --- M2 ±»¿Ø¶Ë ---
+	CControlServer* m_pAgentServer;
+	CString         m_sAgentScenario;
+	int             m_nAgentClients;
+	volatile LONG   m_bAgentRunning;
+	void AgentBanner(LPCTSTR pszState);
+	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
 };

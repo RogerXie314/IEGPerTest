@@ -20,6 +20,8 @@
 
 #include "WLServerTest.h"
 #include "WLServerTestDlg.h"
+#include "ctrl/ControlServer.h"
+#include "ctrl/CtrlProtocol.h"
 #include "WhitelistPreviewDlg.h"
 #include "VersionManagementDlg.h"
 #include "LogCategoryHelpDlg.h"
@@ -1349,6 +1351,7 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 
 BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
+    ON_MESSAGE(WM_AGENT_MSG, &CWLServerTestDlg::OnAgentMsg)
 
 
 
@@ -2120,6 +2123,25 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 	CDialog::OnInitDialog();
+
+	// M2：被控端接入（仅 /role=agent 启动；单机模式不受影响）
+	m_pAgentServer   = NULL;
+	m_sAgentScenario.Empty();
+	m_nAgentClients  = 0;
+	m_bAgentRunning  = 0;
+	if (g_eAppRole == ROLE_AGENT)
+	{
+		m_pAgentServer = new CControlServer();
+		if (!m_pAgentServer->Start(g_nCtrlPort, this))
+		{
+			delete m_pAgentServer;
+			m_pAgentServer = NULL;
+		}
+		else
+		{
+			AgentBanner(_T("待命"));
+		}
+	}
 
 
 
@@ -13819,4 +13841,64 @@ void CWLServerTestDlg::OnMouseLeave()
 		m_nHoverBtnID = 0;
 	}
 	CDialog::OnMouseLeave();
+}
+
+void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
+{
+	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
+	CString s;
+	s.Format(_T("WLServerTest V6.9.2  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
+	SetWindowText(s);
+}
+
+LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
+{
+	CCtrlMsg* pMsg = (CCtrlMsg*)lParam;
+	if (pMsg == NULL) return 0;
+
+	CCtrlMsg reply;
+	if (pMsg->m_type == _T("hello"))
+	{
+		reply.m_type = _T("hello_ack");
+		reply.Set(_T("role"), _T("agent"));
+		reply.SetInt(_T("clients"), m_nAgentClients);
+		AgentBanner(_T("待命"));
+	}
+	else if (pMsg->m_type == _T("set_scenario"))
+	{
+		m_sAgentScenario = pMsg->Get(_T("name"));
+		m_nAgentClients  = pMsg->GetInt(_T("total_clients"));
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("scenario"));
+		AgentBanner(_T("场景已下发"));
+	}
+	else if (pMsg->m_type == _T("start"))
+	{
+		::InterlockedExchange(&m_bAgentRunning, 1);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("start"));
+		AgentBanner(_T("打压中"));
+	}
+	else if (pMsg->m_type == _T("stop"))
+	{
+		::InterlockedExchange(&m_bAgentRunning, 0);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("stop"));
+		AgentBanner(_T("已停止"));
+	}
+	else if (pMsg->m_type == _T("collect"))
+	{
+		reply.m_type = _T("stats_chunk");
+		reply.SetInt(_T("rows"), 0);
+		reply.SetInt(_T("eof"), 1);
+	}
+	else
+	{
+		reply.m_type = _T("ack");
+	}
+
+	if (m_pAgentServer) m_pAgentServer->Send((int)wParam, reply);
+	delete pMsg;
+	return 0;
 }
