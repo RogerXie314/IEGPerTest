@@ -222,14 +222,24 @@ void CMultiHostCtrlDlg::OnSetScenario()
 void CMultiHostCtrlDlg::OnStartAll()
 {
     CCtrlMsg msg;
+    // 统一 t0：留 5 秒对时余量，5 台到点同时起压
+    FILETIME ft = { 0 };
+    ::GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER li;
+    li.LowPart  = ft.dwLowDateTime;
+    li.HighPart = ft.dwHighDateTime;
+    ULONGLONG nowMs = (li.QuadPart - 116444736000000000ULL) / 10000ULL;
+    ULONGLONG t0 = nowMs + 5000;
+
     msg.m_type = _T("start");
+    msg.SetInt64(_T("t0"), (__int64)t0);
 
     int nSent = 0;
     for (size_t i = 0; i < m_clients.size(); ++i)
         if (m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg)) ++nSent;
 
     CString sEvt;
-    sEvt.Format(_T("已发出起压指令，%d 台主机受理（对时在 M2 接入）"), nSent);
+    sEvt.Format(_T("已发出起压指令（t0=%I64d），%d 台主机受理"), (__int64)t0, nSent);
     AppendEvent(sEvt);
 }
 

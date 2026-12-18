@@ -409,6 +409,8 @@ public:
 	int             m_nAgentClients;
 	volatile LONG   m_bAgentRunning;
 	ULONGLONG       m_ullAgentT0;
+	CString         m_sAgentLogDir;
+	CString         m_sAgentHost;
 	void SampleStats();
 	void OnAgentArmed();
 	static ULONGLONG NowEpochMs();

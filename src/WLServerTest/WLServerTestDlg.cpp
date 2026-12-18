@@ -2151,7 +2151,9 @@ BOOL CWLServerTestDlg::OnInitDialog()
 			DWORD dwLen = sizeof(szHost) / sizeof(TCHAR);
 			::GetComputerName(szHost, &dwLen);
 			sHost = szHost;
-			CStatsCollector::Instance().Begin(sDir, sHost, _T("pending"));
+			m_sAgentLogDir = sDir;
+			m_sAgentHost   = sHost;
+			CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, _T("pending"));
 			SetTimer(100, 60000, NULL);
 		}
 	}
@@ -13884,6 +13886,8 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	{
 		m_sAgentScenario = pMsg->Get(_T("name"));
 		m_nAgentClients  = pMsg->GetInt(_T("total_clients"));
+		if (!m_sAgentLogDir.IsEmpty())
+			CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, m_sAgentScenario);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("scenario"));
 		AgentBanner(_T("场景已下发"));
