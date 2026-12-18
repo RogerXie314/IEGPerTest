@@ -21,6 +21,7 @@
 #include "WLServerTest.h"
 #include "WLServerTestDlg.h"
 #include "ctrl/ControlServer.h"
+#include "ctrl/StatsCollector.h"
 #include "ctrl/CtrlProtocol.h"
 #include "WhitelistPreviewDlg.h"
 #include "VersionManagementDlg.h"
@@ -2140,6 +2141,18 @@ BOOL CWLServerTestDlg::OnInitDialog()
 		else
 		{
 			AgentBanner(_T("待命"));
+
+			CString sExe, sDir, sHost;
+			TCHAR szPath[MAX_PATH] = { 0 };
+			::GetModuleFileName(NULL, szPath, MAX_PATH);
+			sExe = szPath;
+			sDir = sExe.Left(sExe.ReverseFind(_T('\\')) + 1) + _T("logs");
+			TCHAR szHost[64] = { 0 };
+			DWORD dwLen = sizeof(szHost) / sizeof(TCHAR);
+			::GetComputerName(szHost, &dwLen);
+			sHost = szHost;
+			CStatsCollector::Instance().Begin(sDir, sHost, _T("pending"));
+			SetTimer(100, 60000, NULL);
 		}
 	}
 
@@ -13589,6 +13602,8 @@ void CWLServerTestDlg::OnBnClickedLogHelp()
 
 void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 {
+	if (nIDEvent == 100) { SampleStats(); return; }
+	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
 	if (nIDEvent == 1)
 	{
 		UpdateStatsDisplay();
@@ -13875,10 +13890,24 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	}
 	else if (pMsg->m_type == _T("start"))
 	{
-		::InterlockedExchange(&m_bAgentRunning, 1);
-		reply.m_type = _T("ack");
-		reply.Set(_T("stage"), _T("start"));
-		AgentBanner(_T("打压中"));
+		__int64 t0 = pMsg->GetInt64(_T("t0"), 0);
+		ULONGLONG now = NowEpochMs();
+		if (t0 > 0 && (ULONGLONG)t0 > now)
+		{
+			m_ullAgentT0 = (ULONGLONG)t0;
+			ULONGLONG delay = m_ullAgentT0 - now;
+			SetTimer(101, (UINT)(delay > 60000 ? 60000 : delay), NULL);
+			reply.m_type = _T("ack");
+			reply.Set(_T("stage"), _T("arming"));
+			AgentBanner(_T("对时等待"));
+		}
+		else
+		{
+			::InterlockedExchange(&m_bAgentRunning, 1);
+			reply.m_type = _T("ack");
+			reply.Set(_T("stage"), _T("start"));
+			AgentBanner(_T("打压中"));
+		}
 	}
 	else if (pMsg->m_type == _T("stop"))
 	{
@@ -13886,6 +13915,14 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("stop"));
 		AgentBanner(_T("已停止"));
+	}
+	else if (pMsg->m_type == _T("arm"))
+	{
+		m_ullAgentT0 = (ULONGLONG)pMsg->GetInt64(_T("t0"), 0);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("arm"));
+		reply.SetInt64(_T("t0"), (__int64)m_ullAgentT0);
+		AgentBanner(_T("已对时"));
 	}
 	else if (pMsg->m_type == _T("collect"))
 	{
@@ -13901,4 +13938,58 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	if (m_pAgentServer) m_pAgentServer->Send((int)wParam, reply);
 	delete pMsg;
 	return 0;
+}
+
+ULONGLONG CWLServerTestDlg::NowEpochMs()
+{
+	FILETIME ft;
+	::GetSystemTimeAsFileTime(&ft);
+	ULARGE_INTEGER li;
+	li.LowPart  = ft.dwLowDateTime;
+	li.HighPart = ft.dwHighDateTime;
+	return (li.QuadPart - 116444736000000000ULL) / 10000ULL;
+}
+
+void CWLServerTestDlg::SampleStats()
+{
+	if (m_pAgentServer == NULL) return;
+
+	CString sOnline, sReg;
+	m_OnlineClientCountRigthData.GetWindowText(sOnline);
+	m_cRegisteredClientCounts.GetWindowText(sReg);
+
+	CString sNum;
+	int nOnline = 0, nReg = 0;
+	for (int i = sOnline.GetLength() - 1; i >= 0; --i)
+	{
+		TCHAR ch = sOnline[i];
+		if (ch >= _T('0') && ch <= _T('9')) sNum.Insert(0, ch);
+		else if (!sNum.IsEmpty()) break;
+	}
+	nOnline = _ttoi(sNum);
+
+	sNum.Empty();
+	for (int i = sReg.GetLength() - 1; i >= 0; --i)
+	{
+		TCHAR ch = sReg[i];
+		if (ch >= _T('0') && ch <= _T('9')) sNum.Insert(0, ch);
+		else if (!sNum.IsEmpty()) break;
+	}
+	nReg = _ttoi(sNum);
+
+	CStatsCollector::Instance().Sample(nOnline, nReg, m_bAgentRunning ? 1 : 0, 0);
+}
+
+void CWLServerTestDlg::OnAgentArmed()
+{
+	ULONGLONG now = NowEpochMs();
+	if (m_ullAgentT0 > now + 50)
+	{
+		ULONGLONG delay = m_ullAgentT0 - now;
+		SetTimer(101, (UINT)(delay > 60000 ? 60000 : delay), NULL);
+		return;
+	}
+
+	::InterlockedExchange(&m_bAgentRunning, 1);
+	AgentBanner(_T("打压中"));
 }

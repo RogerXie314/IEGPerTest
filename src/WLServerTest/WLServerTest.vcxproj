@@ -394,6 +394,7 @@
     <ClCompile Include="ctrl\CtrlProtocol.cpp" />
     <ClCompile Include="ctrl\ControlServer.cpp" />
     <ClCompile Include="ctrl\ControlClient.cpp" />
+    <ClCompile Include="ctrl\StatsCollector.cpp" />
     <ClCompile Include="ctrl\UiTheme.cpp" />
     <ClCompile Include="ctrl\MultiHostCtrlDlg.cpp" />
     <ClCompile Include="WLServerTest.cpp" />
@@ -436,6 +437,7 @@
     <ClInclude Include="ctrl\CtrlProtocol.h" />
     <ClInclude Include="ctrl\ControlServer.h" />
     <ClInclude Include="ctrl\ControlClient.h" />
+    <ClInclude Include="ctrl\StatsCollector.h" />
     <ClInclude Include="ctrl\UiTheme.h" />
     <ClInclude Include="ctrl\MultiHostCtrlDlg.h" />
     <ClInclude Include="WLServerTestDlg.h" />

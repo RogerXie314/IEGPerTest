@@ -45,10 +45,12 @@ public:
     CString Get(LPCTSTR key, LPCTSTR def = _T("")) const;
 
     int     GetInt(LPCTSTR key, int def = 0) const;
+    __int64 GetInt64(LPCTSTR key, __int64 def = 0) const;
 
     void    Set(LPCTSTR key, LPCTSTR val);
 
     void    SetInt(LPCTSTR key, int val);
+    void    SetInt64(LPCTSTR key, __int64 val);
 
 
 

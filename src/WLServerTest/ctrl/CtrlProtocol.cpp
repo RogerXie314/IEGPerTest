@@ -34,6 +34,19 @@ int CCtrlMsg::GetInt(LPCTSTR key, int def) const
 
 
 
+__int64 CCtrlMsg::GetInt64(LPCTSTR key, __int64 def) const
+{
+    CString v = Get(key);
+    return v.IsEmpty() ? def : _ttoi64(v);
+}
+
+void CCtrlMsg::SetInt64(LPCTSTR key, __int64 val)
+{
+    CString s;
+    s.Format(_T("%I64d"), val);
+    m_kv[CString(key)] = s;
+}
+
 void CCtrlMsg::Set(LPCTSTR key, LPCTSTR val) { m_kv[CString(key)] = CString(val); }
 
 

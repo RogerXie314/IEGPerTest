@@ -408,6 +408,10 @@ public:
 	CString         m_sAgentScenario;
 	int             m_nAgentClients;
 	volatile LONG   m_bAgentRunning;
+	ULONGLONG       m_ullAgentT0;
+	void SampleStats();
+	void OnAgentArmed();
+	static ULONGLONG NowEpochMs();
 	void AgentBanner(LPCTSTR pszState);
 	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
