@@ -54,3 +54,8 @@ src/WLServerTest/res/*
 !src/WLServerTest/res/*.manifest
 !src/WLServerTest/policies/
 !src/WLServerTest/policies/*.json
+
+# ctrl/ 为万点多机改造新增源码目录，需单独放行
+!src/WLServerTest/ctrl/
+!src/WLServerTest/ctrl/*.cpp
+!src/WLServerTest/ctrl/*.h
