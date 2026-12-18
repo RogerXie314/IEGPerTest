@@ -1353,6 +1353,7 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
     ON_MESSAGE(WM_AGENT_MSG, &CWLServerTestDlg::OnAgentMsg)
+    ON_MESSAGE(WM_AGENT_START_REMOTE, &CWLServerTestDlg::OnAgentStartRemote)
 
 
 
@@ -5291,7 +5292,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!CheckServer_IP_Port_HBPort_NotEmpty())
+	if (!m_bRemoteInvoke && !CheckServer_IP_Port_HBPort_NotEmpty())
 
 
 
@@ -5316,7 +5317,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (0 == m_strEditCtrl_ToRegisterClient_ClientIDPrefix.GetLength())
+	if (!m_bRemoteInvoke && 0 == m_strEditCtrl_ToRegisterClient_ClientIDPrefix.GetLength())
 
 
 
@@ -5346,6 +5347,13 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
+	// 远程调用时补齐默认前缀与起始 IP，避免空值导致注册失败
+	if (m_bRemoteInvoke)
+	{
+		if (m_strEditCtrl_ToRegisterClient_ClientIDPrefix.IsEmpty())
+			m_strEditCtrl_ToRegisterClient_ClientIDPrefix = _T("client");
+	}
+
 	CString strRegClientCount;
 
 
@@ -5366,7 +5374,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (iNeedToRegClientCount <= 0)
+	if (!m_bRemoteInvoke && iNeedToRegClientCount <= 0)
 
 
 
@@ -5406,7 +5414,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (0 == strFirstClientIPToRegister.GetLength())
+	if (!m_bRemoteInvoke && 0 == strFirstClientIPToRegister.GetLength())
 
 
 
@@ -5461,7 +5469,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (0 == Check_FirstIP_TotalRegCount_Overflow(IPAddrClips_FourInt,iNeedToRegClientCount))
+	if (!m_bRemoteInvoke && 0 == Check_FirstIP_TotalRegCount_Overflow(IPAddrClips_FourInt,iNeedToRegClientCount))
 
 
 
@@ -5516,7 +5524,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
+		BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
 
 
 
@@ -13908,6 +13916,8 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		else
 		{
 			::InterlockedExchange(&m_bAgentRunning, 1);
+			int nClients = m_nAgentClients > 0 ? m_nAgentClients : 1;
+			PostMessage(WM_AGENT_START_REMOTE, (WPARAM)nClients, (LPARAM)0);
 			reply.m_type = _T("ack");
 			reply.Set(_T("stage"), _T("start"));
 			AgentBanner(_T("打压中"));
@@ -13919,6 +13929,13 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("stop"));
 		AgentBanner(_T("已停止"));
+	}
+	else if (pMsg->m_type == _T("upload_cfg"))
+	{
+		CWnd* pBtn = GetDlgItem(IDC_BUTTON_UPLOAD_CFG);
+		if (pBtn) pBtn->PostMessage(BM_CLICK);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("upload_cfg"));
 	}
 	else if (pMsg->m_type == _T("arm"))
 	{
@@ -13996,4 +14013,43 @@ void CWLServerTestDlg::OnAgentArmed()
 
 	::InterlockedExchange(&m_bAgentRunning, 1);
 	AgentBanner(_T("打压中"));
+}
+
+BOOL CWLServerTestDlg::StartSceneCore(int nClients, int nIntervalMs)
+{
+	if (nClients <= 0) return FALSE;
+
+	// 把场景参数注入界面控件，再走原有启动路径（跳过输入校验弹框）
+	CString s;
+	s.Format(_T("%d"), nClients);
+	m_comRegButton_ToRegisterClient_ClientCount.SetWindowText(s);
+
+	if (nIntervalMs > 0)
+	{
+		CString si;
+		si.Format(_T("%d"), nIntervalMs);
+		m_editHbInterval.SetWindowText(si);
+	}
+
+	m_bRemoteInvoke = TRUE;
+	OnBnClicked_RegisterClients();
+
+	m_comHB_ClientCount.ResetContent();
+	m_comHB_ClientCount.AddString(s);
+	m_comHB_ClientCount.SetCurSel(0);
+
+	m_comHB_TotalMinutes.ResetContent();
+	m_comHB_TotalMinutes.AddString(_T("7200"));
+	m_comHB_TotalMinutes.SetCurSel(0);
+
+	GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->SendMessage(BM_CLICK);
+	m_bRemoteInvoke = FALSE;
+	return TRUE;
+}
+
+LRESULT CWLServerTestDlg::OnAgentStartRemote(WPARAM wParam, LPARAM)
+{
+	int nClients = (int)wParam;
+	StartSceneCore(nClients, 0);
+	return 0;
 }

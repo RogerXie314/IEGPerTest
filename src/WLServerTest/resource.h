@@ -286,3 +286,4 @@
 #define IDC_MH_KPI5                    60017
 #define IDC_MH_KPI6                    60018
 #define IDC_MH_EDIT_EVENTS             60019
+#define IDC_MH_BTN_UPLOADCFG            60020

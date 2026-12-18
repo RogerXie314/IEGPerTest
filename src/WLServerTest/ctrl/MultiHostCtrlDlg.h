@@ -26,6 +26,7 @@ protected:
     afx_msg void OnStopAll();
     afx_msg void OnCollect();
     afx_msg void OnExport();
+    afx_msg void OnUploadCfg();
     afx_msg LRESULT OnCtrlMsg(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()

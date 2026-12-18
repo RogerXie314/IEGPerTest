@@ -26,6 +26,7 @@ BEGIN_MESSAGE_MAP(CMultiHostCtrlDlg, CDialog)
     ON_BN_CLICKED(IDC_MH_BTN_STOP,     &CMultiHostCtrlDlg::OnStopAll)
     ON_BN_CLICKED(IDC_MH_BTN_COLLECT,  &CMultiHostCtrlDlg::OnCollect)
     ON_BN_CLICKED(IDC_MH_BTN_EXPORT,   &CMultiHostCtrlDlg::OnExport)
+    ON_BN_CLICKED(IDC_MH_BTN_UPLOADCFG, &CMultiHostCtrlDlg::OnUploadCfg)
     ON_MESSAGE(WM_CTRL_MSG,            &CMultiHostCtrlDlg::OnCtrlMsg)
 END_MESSAGE_MAP()
 
@@ -305,4 +306,18 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM, LPARAM lParam)
 
     delete pMsg;
     return 0;
+}
+
+void CMultiHostCtrlDlg::OnUploadCfg()
+{
+    CCtrlMsg msg;
+    msg.m_type = _T("upload_cfg");
+
+    int nSent = 0;
+    for (size_t i = 0; i < m_clients.size(); ++i)
+        if (m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg)) ++nSent;
+
+    CString sEvt;
+    sEvt.Format(_T("已下发配置上传指令，%d 台主机受理"), nSent);
+    AppendEvent(sEvt);
 }

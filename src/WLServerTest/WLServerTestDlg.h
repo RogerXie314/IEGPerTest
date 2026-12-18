@@ -3,6 +3,8 @@
 //
 
 #pragma once
+
+#define WM_AGENT_START_REMOTE (WM_USER + 613)
 #include "afxwin.h"
 #include "afxcmn.h"
 #include "../common/UI/CGridListCtrlEx/CGridListCtrlEx.h"
@@ -411,6 +413,9 @@ public:
 	ULONGLONG       m_ullAgentT0;
 	CString         m_sAgentLogDir;
 	CString         m_sAgentHost;
+	BOOL            m_bRemoteInvoke;   // 远程调用时跳过输入校验弹框
+	BOOL StartSceneCore(int nClients, int nIntervalMs);
+	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);
 	void SampleStats();
 	void OnAgentArmed();
 	static ULONGLONG NowEpochMs();
