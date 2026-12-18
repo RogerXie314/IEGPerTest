@@ -264,3 +264,25 @@
 #define IDC_CHECK_AUTO_UPLOAD_CFG       1229
 #define IDC_BUTTON_UPLOAD_CFG           1230
 #define IDC_STATIC_CFG_UPLOAD_STAT      1231
+
+// M1 multihost console
+#define IDD_MULTIHOST_CTRL             60000
+#define IDC_MH_COMBO_SCENARIO          60001
+#define IDC_MH_EDIT_TOTAL              60002
+#define IDC_MH_ST_T0DEV                60003
+#define IDC_MH_BTN_ADD                 60004
+#define IDC_MH_BTN_DEL                 60005
+#define IDC_MH_BTN_PRECHECK            60006
+#define IDC_MH_BTN_SETSCN              60007
+#define IDC_MH_BTN_START               60008
+#define IDC_MH_BTN_STOP                60009
+#define IDC_MH_BTN_COLLECT             60010
+#define IDC_MH_BTN_EXPORT              60011
+#define IDC_MH_LIST_HOSTS              60012
+#define IDC_MH_KPI1                    60013
+#define IDC_MH_KPI2                    60014
+#define IDC_MH_KPI3                    60015
+#define IDC_MH_KPI4                    60016
+#define IDC_MH_KPI5                    60017
+#define IDC_MH_KPI6                    60018
+#define IDC_MH_EDIT_EVENTS             60019

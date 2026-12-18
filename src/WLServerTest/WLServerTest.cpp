@@ -7,6 +7,7 @@
 #include "WLServerTestDlg.h"
 #include "ctrl/CtrlProtocol.h"
 #include "ctrl/ControlServer.h"
+#include "ctrl/MultiHostCtrlDlg.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -73,6 +74,14 @@ BOOL CWLServerTestApp::InitInstance()
 
 	CControlServer agentSrv;
 	if (g_eAppRole == ROLE_AGENT) agentSrv.Start(g_nCtrlPort, NULL);
+
+	if (g_eAppRole == ROLE_CTRL)
+	{
+		CMultiHostCtrlDlg dlgCtrl;
+		m_pMainWnd = &dlgCtrl;
+		dlgCtrl.DoModal();
+		return FALSE;
+	}
 
 	CWLServerTestDlg dlg;
 	m_pMainWnd = &dlg;

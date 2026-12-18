@@ -395,6 +395,7 @@
     <ClCompile Include="ctrl\ControlServer.cpp" />
     <ClCompile Include="ctrl\ControlClient.cpp" />
     <ClCompile Include="ctrl\UiTheme.cpp" />
+    <ClCompile Include="ctrl\MultiHostCtrlDlg.cpp" />
     <ClCompile Include="WLServerTest.cpp" />
     <ClCompile Include="WLServerTestDlg.cpp" />
     <ClCompile Include="LogCategoryHelpDlg.cpp" />
@@ -436,6 +437,7 @@
     <ClInclude Include="ctrl\ControlServer.h" />
     <ClInclude Include="ctrl\ControlClient.h" />
     <ClInclude Include="ctrl\UiTheme.h" />
+    <ClInclude Include="ctrl\MultiHostCtrlDlg.h" />
     <ClInclude Include="WLServerTestDlg.h" />
   </ItemGroup>
   <ItemGroup>
