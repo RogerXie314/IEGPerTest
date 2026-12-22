@@ -697,6 +697,7 @@ CWLServerTestDlg::CWLServerTestDlg(CWnd* pParent): CDialog(CWLServerTestDlg::IDD
 
 {  
 	m_pAgentServer = NULL;
+	m_pCtrlDlg     = NULL;
 
 
 
@@ -2137,6 +2138,9 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_nAgentClients  = 0;
 	m_bAgentRunning  = 0;
 	m_bAgentModeOn   = FALSE;
+	m_nLogEps        = 0;
+	m_nCfgQps        = 0;
+	m_nFileConc      = 0;
 	{
 		BOOL bAgent = (g_eAppRole == ROLE_AGENT);
 		CheckRadioButton(IDC_RADIO_MODE_CTRL, IDC_RADIO_MODE_AGENT,
@@ -4118,6 +4122,7 @@ BOOL CWLServerTestDlg::SendUsingHBPort_ThreatLog(client& pCurClient,SOCKET sock)
 
 
 
+	m_logBucket.Acquire();   // 令牌桶限速（log_eps<=0 时不限）
 	return SendInfoToServer.SendThreatLog_ToserverTCP(pCurClient,sock);
 
 
@@ -13597,7 +13602,7 @@ void CWLServerTestDlg::OnBnClickedLogHelp()
 
 void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 {
-	if (nIDEvent == 100) { SampleStats(); return; }
+	if (nIDEvent == 100) { SampleStats(); SendStatus(); return; }
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
 	if (nIDEvent == 1)
 	{
@@ -13924,8 +13929,71 @@ void CWLServerTestDlg::OnBnClickedOpenCtrl()
 		AfxMessageBox(_T("当前为「被控模式」，请先切到「主控模式」再打开主控界面。"), MB_ICONINFORMATION);
 		return;
 	}
-	CMultiHostCtrlDlg dlg(this);
-	dlg.DoModal();
+
+	if (m_pCtrlDlg && !::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
+	{
+		delete m_pCtrlDlg;
+		m_pCtrlDlg = NULL;
+	}
+	if (m_pCtrlDlg)
+	{
+		m_pCtrlDlg->ShowWindow(SW_RESTORE);
+		m_pCtrlDlg->SetForegroundWindow();
+		return;
+	}
+
+	m_pCtrlDlg = new CMultiHostCtrlDlg(this);
+	if (!m_pCtrlDlg->Create(CMultiHostCtrlDlg::IDD, this))
+	{
+		delete m_pCtrlDlg;
+		m_pCtrlDlg = NULL;
+		AfxMessageBox(_T("主控界面创建失败。"), MB_ICONWARNING);
+		return;
+	}
+	m_pCtrlDlg->ShowWindow(SW_SHOW);
+}
+
+static int ParseTrailingInt(CWnd& w)
+{
+	CString s; w.GetWindowText(s);
+	CString sNum;
+	for (int i = s.GetLength() - 1; i >= 0; --i)
+	{
+		TCHAR ch = s[i];
+		if (ch >= _T('0') && ch <= _T('9')) sNum.Insert(0, ch);
+		else if (!sNum.IsEmpty()) break;
+	}
+	return _ttoi(sNum);
+}
+
+
+CString CWLServerTestDlg::GetSelectedClientVersion()
+{
+	CString s;
+	int n = m_comboClientVersion.GetCurSel();
+	if (n != CB_ERR) m_comboClientVersion.GetLBText(n, s);
+	else m_comboClientVersion.GetWindowText(s);
+	s.Trim();
+	if (s.IsEmpty()) s = _T("V300R011C01B090");
+	return s;
+}
+
+void CWLServerTestDlg::SendStatus()
+{
+	if (m_pAgentServer == NULL) return;
+	CCtrlMsg msg;
+	msg.m_type = _T("status");
+	msg.SetInt(_T("online"),   ParseTrailingInt(m_OnlineClientCountRigthData));
+	msg.SetInt(_T("reg_ok"),   ParseTrailingInt(m_cRegisteredClientCounts));
+	msg.SetInt(_T("hb_sent"),  m_bAgentRunning ? m_nAgentClients : 0);
+	msg.SetInt(_T("hb_ack"),   0);
+	msg.SetInt(_T("cfg_sent"), (int)(g_nCfgUploadOk64 + g_nCfgUploadFail64));
+	msg.SetInt(_T("cfg_ok"),   (int)g_nCfgUploadOk64);
+	msg.SetInt(_T("cfg_partial"),(int)g_nCfgUploadRetry64);
+	msg.SetInt(_T("cfg_fail"),  (int)g_nCfgUploadFail64);
+	msg.SetInt(_T("log_sent"), (int)m_lMsgLogSuccessCount);
+	msg.SetInt(_T("file_sent"),(int)m_lFileLog_WL_SuccessCount);
+	m_pAgentServer->SendAll(msg);
 }
 
 void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
@@ -13949,6 +14017,7 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.Set(_T("role"), _T("agent"));
 		reply.SetInt(_T("clients"), m_nAgentClients);
 		AgentBanner(_T("待命"));
+		SendStatus();
 	}
 	else if (pMsg->m_type == _T("set_scenario"))
 	{
@@ -13957,11 +14026,35 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			int nPer = pMsg->GetInt(_T("total_clients"));
 			if (nPer <= 0) nPer = pMsg->GetInt(_T("host_total"));
 			m_nAgentClients = nPer;
+			m_nLogEps   = pMsg->GetInt(_T("log_eps"));
+			m_nCfgQps   = pMsg->GetInt(_T("cfg_qps"));
+			m_nFileConc = pMsg->GetInt(_T("file_conc"));
+			CString sVer = pMsg->Get(_T("client_ver"));
+			if (!sVer.IsEmpty())
+			{
+				int nIdx = m_comboClientVersion.FindStringExact(-1, sVer);
+				if (nIdx == CB_ERR) nIdx = m_comboClientVersion.AddString(sVer);
+				m_comboClientVersion.SetCurSel(nIdx);
+			}
+			if (m_nLogEps > 0)
+			{
+				m_logBucket.SetRate(m_nLogEps);
+				CString sEps; sEps.Format(_T("%d"), m_nLogEps);
+				m_editHttpsEps.SetWindowText(sEps);
+				m_editTcpEps.SetWindowText(sEps);
+			}
 		}
 		if (!m_sAgentLogDir.IsEmpty())
 			CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, m_sAgentScenario);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("scenario"));
+		{
+			CString sCur;
+			int nCur = m_comboClientVersion.GetCurSel();
+			if (nCur != CB_ERR) m_comboClientVersion.GetLBText(nCur, sCur);
+			else m_comboClientVersion.GetWindowText(sCur);
+			reply.Set(_T("version"), sCur);
+		}
 		AgentBanner(_T("场景已下发"));
 	}
 	else if (pMsg->m_type == _T("start"))
@@ -14001,6 +14094,81 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("upload_cfg"));
 	}
+	else if (pMsg->m_type == _T("apply_config"))
+	{
+		CString s;
+		CString sIp = pMsg->Get(_T("srv_ip"));
+		if (!sIp.IsEmpty()) m_ServerIPAddress.SetWindowText(sIp);
+		int nSrvPort = pMsg->GetInt(_T("srv_port"), 0);
+		if (nSrvPort > 0)
+		{
+			s.Format(_T("%d"), nSrvPort);
+			m_ServerRegPort.SetWindowText(s);
+			m_ServerHBPort.SetWindowText(s);
+		}
+		CheckDlgButton(IDC_CHECK_USE_LOG_SERVER, pMsg->GetInt(_T("use_log")) ? BST_CHECKED : BST_UNCHECKED);
+		CString sLogIp = pMsg->Get(_T("log_ip"));
+		if (!sLogIp.IsEmpty()) m_editLogHost.SetWindowText(sLogIp);
+		int nLogPort = pMsg->GetInt(_T("log_port"), 0);
+		if (nLogPort > 0) { s.Format(_T("%d"), nLogPort); m_editLogPort.SetWindowText(s); }
+		CString sPrefix = pMsg->Get(_T("prefix"));
+		if (!sPrefix.IsEmpty()) SetDlgItemText(IDC_EDIT_IDPRE, sPrefix);
+		int nStartNo = pMsg->GetInt(_T("start_no"), 0);
+		if (nStartNo > 0) { s.Format(_T("%d"), nStartNo); SetDlgItemText(IDC_EDIT_STARTNUM, s); }
+		CString sStartIp = pMsg->Get(_T("start_ip"));
+		if (!sStartIp.IsEmpty())
+		{
+			int a = 0, bb = 0, c = 0, d = 0;
+			if (_stscanf_s(sStartIp, _T("%d.%d.%d.%d"), &a, &bb, &c, &d) == 4 &&
+				a >= 0 && a <= 255 && bb >= 0 && bb <= 255 && c >= 0 && c <= 255 && d >= 0 && d <= 255)
+				m_ctrlBox_ToRegisterClient_FirstClientIP.SetAddress((BYTE)a, (BYTE)bb, (BYTE)c, (BYTE)d);
+		}
+		int nCount = pMsg->GetInt(_T("count"), 0);
+		if (nCount > 0)
+		{
+			m_nAgentClients = nCount;
+			s.Format(_T("%d"), nCount);
+			m_comRegButton_ToRegisterClient_ClientCount.SetWindowText(s);
+		}
+		CString sVer = pMsg->Get(_T("version"));
+		if (!sVer.IsEmpty())
+		{
+			int nIdx = m_comboClientVersion.FindStringExact(-1, sVer);
+			if (nIdx == CB_ERR) nIdx = m_comboClientVersion.AddString(sVer);
+			m_comboClientVersion.SetCurSel(nIdx);
+		}
+		CheckDlgButton(IDC_OPT_REGISTER_SAMETIME, pMsg->GetInt(_T("reg_same")) ? BST_CHECKED : BST_UNCHECKED);
+		int nHbMs = pMsg->GetInt(_T("hb_ms"), 0);
+		if (nHbMs > 0) { s.Format(_T("%d"), nHbMs); m_editHbInterval.SetWindowText(s); }
+		int nHbMin = pMsg->GetInt(_T("hb_min"), 0);
+		if (nHbMin > 0)
+		{
+			s.Format(_T("%d"), nHbMin);
+			m_comHB_TotalMinutes.ResetContent();
+			m_comHB_TotalMinutes.AddString(s);
+			m_comHB_TotalMinutes.SetCurSel(0);
+		}
+		s.Format(_T("%d"), pMsg->GetInt(_T("log_total"), 1000)); m_editLogTotal.SetWindowText(s);
+		s.Format(_T("%d"), pMsg->GetInt(_T("https_clients"), 0)); m_editHttpsCount.SetWindowText(s);
+		s.Format(_T("%d"), pMsg->GetInt(_T("https_eps"), 0)); m_editHttpsEps.SetWindowText(s);
+		s.Format(_T("%d"), pMsg->GetInt(_T("tcp_clients"), 0)); m_editTcpCount.SetWindowText(s);
+		s.Format(_T("%d"), pMsg->GetInt(_T("tcp_eps"), 0)); m_editTcpEps.SetWindowText(s);
+
+		// 回读界面实际值作为 ack 摘要（控制台据此核对一致性）
+		CString sCntRead; m_comRegButton_ToRegisterClient_ClientCount.GetWindowText(sCntRead);
+		CString sVerRead;
+		int nCur = m_comboClientVersion.GetCurSel();
+		if (nCur != CB_ERR) m_comboClientVersion.GetLBText(nCur, sVerRead);
+		else m_comboClientVersion.GetWindowText(sVerRead);
+		CString sHbRead; m_editHbInterval.GetWindowText(sHbRead);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("apply_config"));
+		reply.SetInt(_T("applied"), 1);
+		reply.SetInt(_T("count"), _ttoi(sCntRead));
+		reply.Set(_T("version"), sVerRead);
+		reply.SetInt(_T("hb_ms"), _ttoi(sHbRead));
+		AgentBanner(_T("配置已应用"));
+	}
 	else if (pMsg->m_type == _T("arm"))
 	{
 		m_ullAgentT0 = (ULONGLONG)pMsg->GetInt64(_T("t0"), 0);
@@ -14012,8 +14180,19 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	else if (pMsg->m_type == _T("collect"))
 	{
 		reply.m_type = _T("stats_chunk");
-		reply.SetInt(_T("rows"), 0);
+		reply.Set(_T("host"), m_sAgentHost);
+		reply.Set(_T("scenario"), m_sAgentScenario);
+		SampleStats();                       // 先补一次采样，保证有数据行
+		CStringArray arr;
+		int nRows = CStatsCollector::Instance().ReadLines(arr, 500);
+		for (int i = 0; i < nRows; ++i)
+		{
+			CString sKey; sKey.Format(_T("r%d"), i);
+			reply.Set(sKey, arr[i]);
+		}
+		reply.SetInt(_T("rows"), nRows);
 		reply.SetInt(_T("eof"), 1);
+		AgentBanner(nRows > 0 ? _T("台账已回传") : _T("台账为空"));
 	}
 	else
 	{

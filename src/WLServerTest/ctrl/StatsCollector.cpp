@@ -39,7 +39,7 @@ BOOL CStatsCollector::Begin(LPCTSTR pszDir, LPCTSTR pszHost, LPCTSTR pszScenario
     ::CreateDirectory(pszDir, NULL);
     ::CreateDirectory(sDir, NULL);
 
-    errno_t err = _tfopen_s(&m_fp, m_sPath, _T("a"));
+    errno_t err = _tfopen_s(&m_fp, m_sPath, _T("a+"));   // 追加且可回读，供收数回传
     if (err != 0 || m_fp == NULL)
     {
         m_fp = NULL;
@@ -50,6 +50,7 @@ BOOL CStatsCollector::Begin(LPCTSTR pszDir, LPCTSTR pszHost, LPCTSTR pszScenario
     // 文件为空时补表头
     fseek(m_fp, 0, SEEK_END);
     if (ftell(m_fp) == 0) WriteHeader();
+    else m_bHeader = TRUE;                  // 已有文件不再重复写表头
 
     ::LeaveCriticalSection(&m_cs);
     return TRUE;
@@ -80,6 +81,27 @@ void CStatsCollector::Sample(int nOnline, int nRegOk, int nHbSent, int nHbAck)
         fflush(m_fp);
     }
     ::LeaveCriticalSection(&m_cs);
+}
+
+int CStatsCollector::ReadLines(CStringArray& arr, int nMax)
+{
+    ::EnterCriticalSection(&m_cs);
+    if (m_fp == NULL) { ::LeaveCriticalSection(&m_cs); return 0; }
+    fflush(m_fp);
+    long pos = ftell(m_fp);
+    fseek(m_fp, 0, SEEK_SET);
+    TCHAR szLine[2048];
+    int n = 0;
+    _fgetts(szLine, 2048, m_fp);          // 跳过表头
+    while (n < nMax && _fgetts(szLine, 2048, m_fp) != NULL)
+    {
+        CString s = szLine;
+        s.TrimRight(_T("\r\n"));
+        if (!s.IsEmpty()) { arr.Add(s); ++n; }
+    }
+    fseek(m_fp, pos, SEEK_SET);
+    ::LeaveCriticalSection(&m_cs);
+    return n;
 }
 
 void CStatsCollector::End()

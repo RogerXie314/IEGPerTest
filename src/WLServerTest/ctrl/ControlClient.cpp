@@ -272,6 +272,13 @@ void CControlClient::RecvLoop()
 
 
 
+    if (m_sock != INVALID_SOCKET)
+    {
+        ::shutdown(m_sock, SD_BOTH);
+        ::closesocket(m_sock);
+        m_sock = INVALID_SOCKET;   // 让 IsConnected() 立即为假，主控才能重连
+    }
+
     CCtrlMsg* pBye = new CCtrlMsg();
 
     pBye->m_type = _T("__disconnected");
@@ -290,7 +297,7 @@ void CControlClient::Deliver(CCtrlMsg* pMsg)
 
     {
 
-        m_pNotify->PostMessage(WM_CTRL_MSG, 0, (LPARAM)pMsg);
+        m_pNotify->PostMessage(WM_CTRL_MSG, (WPARAM)this, (LPARAM)pMsg);
 
         return;
 

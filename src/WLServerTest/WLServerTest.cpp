@@ -72,8 +72,6 @@ BOOL CWLServerTestApp::InitInstance()
 		else if (sArg.Left(6).CompareNoCase(_T("/port=")) == 0) g_nCtrlPort = _ttoi(sArg.Mid(6));
 	}
 
-	CControlServer agentSrv;
-	if (g_eAppRole == ROLE_AGENT) agentSrv.Start(g_nCtrlPort, NULL);
 
 	if (g_eAppRole == ROLE_CTRL)
 	{
@@ -97,7 +95,6 @@ BOOL CWLServerTestApp::InitInstance()
 		//  “取消”来关闭对话框的代码
 	}
 
-	if (g_eAppRole == ROLE_AGENT) agentSrv.Stop();
 
 	// 由于对话框已关闭，所以将返回 FALSE 以便退出应用程序，
 	//  而不是启动应用程序的消息泵。

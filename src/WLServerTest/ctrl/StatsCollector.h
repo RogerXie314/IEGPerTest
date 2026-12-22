@@ -9,6 +9,7 @@ public:
     void End();
     void Sample(int nOnline, int nRegOk, int nHbSent, int nHbAck);
     CString FilePath() const { return m_sPath; }
+    int ReadLines(CStringArray& arr, int nMax);
 
 private:
     CStatsCollector();

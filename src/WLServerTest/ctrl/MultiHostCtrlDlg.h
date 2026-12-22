@@ -3,6 +3,7 @@
 #include "../resource.h"
 #include "CtrlProtocol.h"
 #include "ControlClient.h"
+#include "CfgProfileDlg.h"
 #include <vector>
 
 class CMultiHostCtrlDlg : public CDialog
@@ -27,6 +28,9 @@ protected:
     afx_msg void OnCollect();
     afx_msg void OnExport();
     afx_msg void OnUploadCfg();
+    afx_msg void OnCfgProfile();
+    afx_msg void OnNextPhase();
+    afx_msg void OnTimer(UINT_PTR nIDEvent);
     afx_msg LRESULT OnCtrlMsg(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()
@@ -35,9 +39,24 @@ private:
     void SetupList();
     void FillScenarios();
     void RefreshSummary();
+    void RefreshKpi();
+    void DoPhase(int nPhase);
+    void SendApplyConfig(int nRow);
     CString RowIp(int nRow);
 
     CListCtrl m_lstHosts;
     CComboBox m_cboScenario;
     std::vector<CControlClient*> m_clients;
+    CString ExeDir();
+    int m_nMergedRows;
+    int m_nCollectedHosts;
+    std::map<CString, int, CStringLess> m_mapHostRows;
+    struct HostStat
+    {
+        int online, target, hbSent, hbAck, cfgSent, cfgOk, cfgFail, cfgPartial, logSent, fileSent;
+        HostStat() : online(0), target(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0) {}
+    };
+    std::map<int, HostStat> m_hostStats;
+    int m_nPhase;
+    CCfgProfileDlg* m_pCfg;
 };

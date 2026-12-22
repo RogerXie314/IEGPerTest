@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include "ctrl/TokenBucket.h"
 
 #define WM_AGENT_START_REMOTE (WM_USER + 613)
 #include "afxwin.h"
@@ -13,6 +14,8 @@
 #include <string>
 
 // CWLServerTestDlg ?????
+class CMultiHostCtrlDlg;
+
 class  CWLServerTestDlg;
 class CControlServer;
 extern CWLServerTestDlg* g_WLServerTestDlg;
@@ -414,12 +417,24 @@ public:
 	CString         m_sAgentLogDir;
 	CString         m_sAgentHost;
 	BOOL            m_bRemoteInvoke;   // 远程调用时跳过输入校验弹框
+	afx_msg void OnModeSelect();
+	afx_msg void OnBnClickedOpenCtrl();
+	void ApplyRunMode(BOOL bInit);
+	BOOL m_bAgentModeOn;
+	CTokenBucket m_logBucket;   // 日志发送限速
+	int m_nLogEps;
+	int m_nCfgQps;
+	int m_nFileConc;
+	CMultiHostCtrlDlg* m_pCtrlDlg;   // 非模态主控界面
 	BOOL StartSceneCore(int nClients, int nIntervalMs);
 	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);
 	void SampleStats();
 	void OnAgentArmed();
 	static ULONGLONG NowEpochMs();
 	void AgentBanner(LPCTSTR pszState);
+	void SendStatus();
+public:
+	CString GetSelectedClientVersion();   // 供主控控制台读取当前版本
 	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
 };
