@@ -46,6 +46,8 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
 
     SetupList();
     FillScenarios();
+    SetDlgItemText(IDC_MH_EDIT_ADDR, _T("127.0.0.1"));
+    SetDlgItemText(IDC_MH_EDIT_HOSTTOTAL, _T("2000"));
     RefreshSummary();
 
     CString sTitle;
@@ -132,23 +134,57 @@ void CMultiHostCtrlDlg::RefreshSummary()
 
 void CMultiHostCtrlDlg::OnAddHost()
 {
+    CString sAddr;
+    GetDlgItemText(IDC_MH_EDIT_ADDR, sAddr);
+    sAddr.Trim();
+    if (sAddr.IsEmpty())
+    {
+        AppendEvent(_T("请先填写被控端地址（IP 或 IP:端口）。"));
+        if (CWnd* pEdit = GetDlgItem(IDC_MH_EDIT_ADDR)) pEdit->SetFocus();
+        return;
+    }
+
+    CString sIp = sAddr;
+    int nPort = 9900;
+    int nColon = sAddr.ReverseFind(_T(':'));
+    if (nColon > 0)
+    {
+        sIp = sAddr.Left(nColon);
+        int nTmp = _ttoi(sAddr.Mid(nColon + 1));
+        if (nTmp > 0 && nTmp < 65536) nPort = nTmp;
+    }
+    sIp.Trim();
+    if (sIp.IsEmpty())
+    {
+        AppendEvent(_T("被控端地址格式不正确，应为 IP 或 IP:端口。"));
+        return;
+    }
+
+    int nTotal = GetDlgItemInt(IDC_MH_EDIT_HOSTTOTAL, NULL, FALSE);
+    if (nTotal <= 0) nTotal = 2000;
+
     int nRow = m_lstHosts.GetItemCount();
     CString sRole;
-    sRole.Format(_T("%c"), (TCHAR)(_T('A') + nRow));
+    if (nRow < 26) sRole.Format(_T("%c"), (TCHAR)(_T('A') + nRow));
+    else          sRole.Format(_T("N%02d"), nRow + 1);
+
+    int nBase = 0;
+    for (int i = 0; i < nRow; ++i) nBase += _ttoi(m_lstHosts.GetItemText(i, 3));
 
     m_lstHosts.InsertItem(nRow, sRole);
-    m_lstHosts.SetItemText(nRow, 1, _T("127.0.0.1"));
-    m_lstHosts.SetItemText(nRow, 2, _T("9900"));
-    m_lstHosts.SetItemText(nRow, 3, _T("2000"));
-
-    CString sSeg;
-    sSeg.Format(_T("%d-%d"), nRow * 2000 + 1, (nRow + 1) * 2000);
+    m_lstHosts.SetItemText(nRow, 1, sIp);
+    CString sTmp; sTmp.Format(_T("%d"), nPort);
+    m_lstHosts.SetItemText(nRow, 2, sTmp);
+    sTmp.Format(_T("%d"), nTotal);
+    m_lstHosts.SetItemText(nRow, 3, sTmp);
+    CString sSeg; sSeg.Format(_T("%d-%d"), nBase + 1, nBase + nTotal);
     m_lstHosts.SetItemText(nRow, 4, sSeg);
     m_lstHosts.SetItemText(nRow, 5, _T("0"));
     m_lstHosts.SetItemText(nRow, 6, _T("未连接"));
 
     CString sEvt;
-    sEvt.Format(_T("已添加主机 %s（127.0.0.1:9900，2000 台）"), (LPCTSTR)sRole);
+    sEvt.Format(_T("已添加主机 %s：%s:%d，%d 台，ClientId %s"),
+        (LPCTSTR)sRole, (LPCTSTR)sIp, nPort, nTotal, (LPCTSTR)sSeg);
     AppendEvent(sEvt);
     RefreshSummary();
 }
@@ -203,20 +239,39 @@ void CMultiHostCtrlDlg::OnSetScenario()
     int nSel = m_cboScenario.GetCurSel();
     if (nSel == CB_ERR) { AppendEvent(_T("请先选择场景。")); return; }
 
+    int nRowCount = m_lstHosts.GetItemCount();
+    if (nRowCount == 0) { AppendEvent(_T("主机表为空，先添加主机。")); return; }
+    if ((int)m_clients.size() < nRowCount)
+    {
+        AppendEvent(_T("请先执行「全部预检」，建立连接后再下发场景。"));
+        return;
+    }
+
     CString sScn;
     m_cboScenario.GetLBText(nSel, sScn);
 
-    CCtrlMsg msg;
-    msg.m_type = _T("set_scenario");
-    msg.Set(_T("name"), sScn);
-    msg.SetInt(_T("total_clients"), GetDlgItemInt(IDC_MH_EDIT_TOTAL, NULL, FALSE));
+    int nTarget = GetDlgItemInt(IDC_MH_EDIT_TOTAL, NULL, FALSE);
+    int nSum = 0, nSent = 0;
+    for (int i = 0; i < nRowCount; ++i)
+    {
+        int nHost = _ttoi(m_lstHosts.GetItemText(i, 3));
+        if (nHost <= 0) nHost = 2000;
+        nSum += nHost;
 
-    int nSent = 0;
-    for (size_t i = 0; i < m_clients.size(); ++i)
-        if (m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg)) ++nSent;
+        CCtrlMsg msg;
+        msg.m_type = _T("set_scenario");
+        msg.Set(_T("name"), sScn);
+        msg.SetInt(_T("total_clients"), nHost);   // 本机台数，不是总目标
+        msg.SetInt(_T("host_index"), i + 1);
+        msg.SetInt(_T("total_all"), nTarget);
+        if (i < (int)m_clients.size() && m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg))
+            ++nSent;
+    }
 
     CString sEvt;
-    sEvt.Format(_T("已下发场景「%s」到 %d 台主机"), (LPCTSTR)sScn, nSent);
+    sEvt.Format(_T("已下发场景「%s」到 %d 台主机，各机台数合计 %d（目标 %d）%s"),
+        (LPCTSTR)sScn, nSent, nSum, nTarget,
+        (nTarget > 0 && nSum != nTarget) ? _T("，与目标不一致，请核对") : _T(""));
     AppendEvent(sEvt);
 }
 

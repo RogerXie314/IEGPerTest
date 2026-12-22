@@ -23,6 +23,7 @@
 #include "ctrl/ControlServer.h"
 #include "ctrl/StatsCollector.h"
 #include "ctrl/CtrlProtocol.h"
+#include "ctrl/MultiHostCtrlDlg.h"
 #include "WhitelistPreviewDlg.h"
 #include "VersionManagementDlg.h"
 #include "LogCategoryHelpDlg.h"
@@ -695,6 +696,7 @@ CWLServerTestDlg::CWLServerTestDlg(CWnd* pParent): CDialog(CWLServerTestDlg::IDD
 
 
 {  
+	m_pAgentServer = NULL;
 
 
 
@@ -1352,6 +1354,9 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 
 BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
+	ON_BN_CLICKED(IDC_RADIO_MODE_CTRL, &CWLServerTestDlg::OnModeSelect)
+	ON_BN_CLICKED(IDC_RADIO_MODE_AGENT, &CWLServerTestDlg::OnModeSelect)
+	ON_BN_CLICKED(IDC_BTN_OPEN_CTRL, &CWLServerTestDlg::OnBnClickedOpenCtrl)
     ON_MESSAGE(WM_AGENT_MSG, &CWLServerTestDlg::OnAgentMsg)
     ON_MESSAGE(WM_AGENT_START_REMOTE, &CWLServerTestDlg::OnAgentStartRemote)
 
@@ -2126,38 +2131,18 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 	CDialog::OnInitDialog();
 
-	// M2：被控端接入（仅 /role=agent 启动；单机模式不受影响）
+	// 运行模式：界面单选（主控/被控互斥），默认主控；被控端只等指令
 	m_pAgentServer   = NULL;
 	m_sAgentScenario.Empty();
 	m_nAgentClients  = 0;
 	m_bAgentRunning  = 0;
-	if (g_eAppRole == ROLE_AGENT)
+	m_bAgentModeOn   = FALSE;
 	{
-		m_pAgentServer = new CControlServer();
-		if (!m_pAgentServer->Start(g_nCtrlPort, this))
-		{
-			delete m_pAgentServer;
-			m_pAgentServer = NULL;
-		}
-		else
-		{
-			AgentBanner(_T("待命"));
-
-			CString sExe, sDir, sHost;
-			TCHAR szPath[MAX_PATH] = { 0 };
-			::GetModuleFileName(NULL, szPath, MAX_PATH);
-			sExe = szPath;
-			sDir = sExe.Left(sExe.ReverseFind(_T('\\')) + 1) + _T("logs");
-			TCHAR szHost[64] = { 0 };
-			DWORD dwLen = sizeof(szHost) / sizeof(TCHAR);
-			::GetComputerName(szHost, &dwLen);
-			sHost = szHost;
-			m_sAgentLogDir = sDir;
-			m_sAgentHost   = sHost;
-			CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, _T("pending"));
-			SetTimer(100, 60000, NULL);
-		}
+		BOOL bAgent = (g_eAppRole == ROLE_AGENT);
+		CheckRadioButton(IDC_RADIO_MODE_CTRL, IDC_RADIO_MODE_AGENT,
+			bAgent ? IDC_RADIO_MODE_AGENT : IDC_RADIO_MODE_CTRL);
 	}
+	ApplyRunMode(TRUE);
 
 
 
@@ -13774,6 +13759,7 @@ BOOL CWLServerTestDlg::OnEraseBkgnd(CDC* pDC)
 void CWLServerTestDlg::OnDestroy()
 {
 	g_bPolicyWorkerStop = TRUE; // R4: stop async policy fetch worker
+	if (m_pAgentServer) { m_pAgentServer->Stop(); delete m_pAgentServer; m_pAgentServer = NULL; }
 	CDialog::OnDestroy();
 	if (m_hBrushDlg)    { ::DeleteObject(m_hBrushDlg);    m_hBrushDlg    = NULL; }
 	if (m_hBrushWhite)  { ::DeleteObject(m_hBrushWhite);  m_hBrushWhite  = NULL; }
@@ -13868,11 +13854,85 @@ void CWLServerTestDlg::OnMouseLeave()
 	CDialog::OnMouseLeave();
 }
 
+void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
+{
+	CButton* pAgentBtn = (CButton*)GetDlgItem(IDC_RADIO_MODE_AGENT);
+	BOOL bAgent = (pAgentBtn != NULL && pAgentBtn->GetCheck() == BST_CHECKED);
+	m_bAgentModeOn = bAgent;
+
+	// 「主控界面」按钮只在主控模式可用
+	if (CWnd* pOpen = GetDlgItem(IDC_BTN_OPEN_CTRL))
+		pOpen->EnableWindow(bAgent ? FALSE : TRUE);
+
+	if (!bAgent)
+	{
+		if (m_pAgentServer)
+		{
+			m_pAgentServer->Stop();
+			delete m_pAgentServer;
+			m_pAgentServer = NULL;
+		}
+		KillTimer(100);
+		SetWindowText(_T("WLServerTest V6.9.3"));
+		return;
+	}
+
+	// 被控模式：起控制端口监听，进入待命
+	if (m_pAgentServer == NULL || !m_pAgentServer->IsRunning())
+	{
+		if (m_pAgentServer) { m_pAgentServer->Stop(); delete m_pAgentServer; }
+		m_pAgentServer = new CControlServer();
+		if (!m_pAgentServer->Start(g_nCtrlPort, this))
+		{
+			delete m_pAgentServer;
+			m_pAgentServer = NULL;
+			AgentBanner(_T("启动失败"));
+			if (!bInit)
+			{
+				CString sMsg;
+				sMsg.Format(_T("被控模式启动失败：控制端口 %d 无法监听（可能已被占用）。"), g_nCtrlPort);
+				AfxMessageBox(sMsg, MB_ICONWARNING);
+			}
+			return;
+		}
+		CString sExe, sDir, sHost;
+		TCHAR szPath[MAX_PATH] = { 0 };
+		::GetModuleFileName(NULL, szPath, MAX_PATH);
+		sExe = szPath;
+		sDir = sExe.Left(sExe.ReverseFind(_T('\\')) + 1) + _T("logs");
+		TCHAR szHost[64] = { 0 };
+		DWORD dwLen = sizeof(szHost) / sizeof(TCHAR);
+		::GetComputerName(szHost, &dwLen);
+		sHost = szHost;
+		m_sAgentLogDir = sDir;
+		m_sAgentHost   = sHost;
+		CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, _T("pending"));
+		SetTimer(100, 60000, NULL);
+	}
+	AgentBanner(_T("待命"));
+}
+
+void CWLServerTestDlg::OnModeSelect()
+{
+	ApplyRunMode(FALSE);
+}
+
+void CWLServerTestDlg::OnBnClickedOpenCtrl()
+{
+	if (m_bAgentModeOn)
+	{
+		AfxMessageBox(_T("当前为「被控模式」，请先切到「主控模式」再打开主控界面。"), MB_ICONINFORMATION);
+		return;
+	}
+	CMultiHostCtrlDlg dlg(this);
+	dlg.DoModal();
+}
+
 void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 {
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.9.2  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.9.3  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -13893,7 +13953,11 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	else if (pMsg->m_type == _T("set_scenario"))
 	{
 		m_sAgentScenario = pMsg->Get(_T("name"));
-		m_nAgentClients  = pMsg->GetInt(_T("total_clients"));
+		{
+			int nPer = pMsg->GetInt(_T("total_clients"));
+			if (nPer <= 0) nPer = pMsg->GetInt(_T("host_total"));
+			m_nAgentClients = nPer;
+		}
 		if (!m_sAgentLogDir.IsEmpty())
 			CStatsCollector::Instance().Begin(m_sAgentLogDir, m_sAgentHost, m_sAgentScenario);
 		reply.m_type = _T("ack");

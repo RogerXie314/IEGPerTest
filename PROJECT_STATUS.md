@@ -117,6 +117,28 @@ python pack_fix5.py
   3. 新增中文字符串若担心工具链，优先用 GBK 字节写入，或像 JSON 里那样用 `\xNN` 字节转义（与源文件编码无关）。
   4. 提交前自检：`python tools/check_source_encoding.py` 必须输出 `[OK]`。
 
+#### 6.1.2 版本号同步（强制）
+
+改版本号时**必须四处一次改齐**，禁止只改文件名或只改其中一部分：
+
+1. **界面显示的版本号**：`WLServerTest.rc` 的 `CAPTION "WLServerTest Vx.y.z"`（主窗口标题）；代码里硬编码的版本串也要一并改（`AgentBanner()` 被控横幅、`ApplyRunMode()` 恢复标题、任何关于框）。
+2. **文件（资源）版本号**：`WLServerTest.rc` 的 `FILEVERSION x,y,z,0` 与 `PRODUCTVERSION x,y,z,0`。
+3. **VERSIONINFO 字符串**：`VALUE "FileVersion", "x, y, z, 0"` 与 `VALUE "ProductVersion", "x, y, z, 0"`。
+4. **交付物名称**：`artifacts/WLServerTest_Vx.y.z.../` 目录名、同名 zip、README 标题里的版本。
+
+**校验（强制，发版前必跑）**：
+
+```bash
+python tools/check_version_sync.py 6.9.3
+```
+
+- 扫描 `src/WLServerTest` 下 `.cpp/.h/.rc/.bat` 全部 `Vx.y.z` 与 `x, y, z, 0`，与期望版本不一致即报错；
+- 读取 `x64/Release/WLServerTest.exe` 的 `FileVersion` 与期望比对；
+- 检查 exe 内 UTF-16LE 版本串：新版本必须命中，旧版本必须为 0；
+- 只有输出 `[OK]` 才允许打包发版。
+
+**事故记录**：2026-12-18 发布 `WLServerTest_V6.9.3-万点双模式` 时只改了目录名与 zip 名，rc 的 `CAPTION` 与 `FILEVERSION` 仍停留在 V6.9.2，界面上看不出任何版本变化，由用户当场指出。此后按本节执行。
+
 ### 6.2 Python 辅助脚本
 - 代码正文使用 ASCII 半角标点
 - 用户输入含全角标点时，先 `replace` 成半角再嵌入源码

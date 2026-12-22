@@ -287,3 +287,8 @@
 #define IDC_MH_KPI6                    60018
 #define IDC_MH_EDIT_EVENTS             60019
 #define IDC_MH_BTN_UPLOADCFG            60020
+#define IDC_RADIO_MODE_CTRL             60021
+#define IDC_RADIO_MODE_AGENT            60022
+#define IDC_BTN_OPEN_CTRL               60023
+#define IDC_MH_EDIT_ADDR                60024
+#define IDC_MH_EDIT_HOSTTOTAL           60025
