@@ -5377,7 +5377,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!m_bRemoteInvoke && iNeedToRegClientCount <= 0)
+	if (iNeedToRegClientCount <= 0)
 
 
 
@@ -5387,7 +5387,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		ToolLog(_T("注册结束无效"));
+		ToolLog(_T("注册未执行：注册台数为 0，请先下发配置或填写台数"));
 
 
 
@@ -5417,7 +5417,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!m_bRemoteInvoke && 0 == strFirstClientIPToRegister.GetLength())
+	if (0 == strFirstClientIPToRegister.GetLength())
 
 
 
@@ -5472,7 +5472,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!m_bRemoteInvoke && 0 == Check_FirstIP_TotalRegCount_Overflow(IPAddrClips_FourInt,iNeedToRegClientCount))
+	if (0 == Check_FirstIP_TotalRegCount_Overflow(IPAddrClips_FourInt,iNeedToRegClientCount))
 
 
 
@@ -14144,8 +14144,11 @@ void CWLServerTestDlg::StartLocalHeartbeat()
 	AfxBeginThread(LocalHbProc, this);
 }
 
+static int s_nRegBaseThisRun = 0;
+
 void CWLServerTestDlg::RunLocalRegister()
 {
+	s_nRegBaseThisRun = (int)g_nTotalRegistered_ClientCount;
 	m_bRemoteInvoke = TRUE;
 	OnBnClicked_RegisterClients();
 	m_bRemoteInvoke = FALSE;
@@ -14242,6 +14245,7 @@ void CWLServerTestDlg::SendStatus()
 	msg.m_type = _T("status");
 	msg.SetInt(_T("online"),   ParseTrailingInt(m_OnlineClientCountRigthData));
 	msg.SetInt(_T("reg_ok"),   ParseTrailingInt(m_cRegisteredClientCounts));
+	msg.SetInt(_T("reg_this"), (int)g_nTotalRegistered_ClientCount - s_nRegBaseThisRun);
 	msg.SetInt(_T("hb_sent"),  m_bAgentRunning ? m_nAgentClients : 0);
 	msg.SetInt(_T("hb_ack"),   0);
 	msg.SetInt(_T("cfg_sent"), (int)(g_nCfgUploadOk64 + g_nCfgUploadFail64));
@@ -14260,7 +14264,7 @@ void CWLServerTestDlg::LockLocalButtons(BOOL bLock)
 {
 	static const UINT kLockBtns[] = { IDC_BUTTON_REG_REG, IDC_BUTTON_REG_RESET,
 		IDC_BUTTON_UPLOAD_CFG, IDC_BUTTON_LOG_ADD, IDC_BUTTON_LOG_STOP,
-		IDC_BUTTON_WL_STOP2, IDC_BUTTON_WL_UPLOAD, IDC_BUTTON_HEARTBEAT_AddTask };
+		IDC_BUTTON_WL_STOP2, IDC_BUTTON_WL_UPLOAD, IDC_BUTTON_HEARTBEAT_AddTask, IDC_BUTTON_STOP_TASK };
 	for (int k = 0; k < (int)(sizeof(kLockBtns) / sizeof(kLockBtns[0])); ++k)
 		if (CWnd* pBtn = GetDlgItem(kLockBtns[k])) pBtn->EnableWindow(bLock ? FALSE : TRUE);
 }
@@ -14468,6 +14472,28 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	}
 	else if (pMsg->m_type == _T("register_only"))
 	{
+		// v21: apply the controller-sent register parameters before starting
+		CString sR;
+		int nCount = pMsg->GetInt(_T("count"), 0);
+		if (nCount > 0)
+		{
+			m_nAgentClients = nCount;
+			sR.Format(_T("%d"), nCount);
+			m_comRegButton_ToRegisterClient_ClientCount.SetWindowText(sR);
+		}
+		CString sPf = pMsg->Get(_T("prefix"));
+		if (!sPf.IsEmpty())
+		{
+			SetDlgItemText(IDC_EDIT_IDPRE, sPf);
+			GetDlgItemText(IDC_EDIT_IDPRE, m_strEditCtrl_ToRegisterClient_ClientIDPrefix);
+		}
+		int nStartNo = pMsg->GetInt(_T("start_no"), 0);
+		if (nStartNo > 0)
+		{
+			sR.Format(_T("%d"), nStartNo);
+			SetDlgItemText(IDC_EDIT_STARTNUM, sR);
+			GetDlgItemText(IDC_EDIT_STARTNUM, m_strEditCtrl_ToRegisterClient_StartNum);
+		}
 		AfxBeginThread(LocalRegProc, this);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("register"));

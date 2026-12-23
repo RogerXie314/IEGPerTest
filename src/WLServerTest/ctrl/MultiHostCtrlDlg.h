@@ -61,8 +61,8 @@ private:
     std::map<CString, int, CStringLess> m_mapHostRows;
     struct HostStat
     {
-        int online, target, hbSent, hbAck, cfgSent, cfgOk, cfgFail, cfgPartial, logSent, fileSent;
-        HostStat() : online(0), target(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0) {}
+        int online, target, regOk, regThis, hbSent, hbAck, cfgSent, cfgOk, cfgFail, cfgPartial, logSent, fileSent;
+        HostStat() : online(0), target(0), regOk(0), regThis(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0) {}
     };
     std::map<int, HostStat> m_hostStats;
     int m_nPhase;

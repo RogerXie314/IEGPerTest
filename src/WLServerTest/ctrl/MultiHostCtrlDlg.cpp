@@ -55,6 +55,8 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     m_lstHosts.SubclassDlgItem(IDC_MH_LIST_HOSTS, this);
     m_cboScenario.SubclassDlgItem(IDC_MH_COMBO_SCENARIO, this);
 
+    if (CWnd* pUploadBtn = GetDlgItem(IDC_MH_BTN_UPLOADCFG))
+        pUploadBtn->ShowWindow(SW_HIDE);   // 双击主机行改配置并保存即下发，上传配置不再需要
     SetupList();
     InsertLocalRow();
     FillScenarios();
@@ -71,7 +73,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     sTitle.Format(_T("万点压测控制台 - 主控端  控制端口 %d"), g_nCtrlPort);
     SetWindowText(sTitle);
 
-    AppendEvent(_T("控制台就绪。建议顺序：1 压测配置 → 2 添加主机 → 3 全部预检 → 4 下发场景 → 5 同步起压 → 6 收数汇总 → 7 导出台账。"));
+    AppendEvent(_T("控制台就绪。建议顺序：1 压测配置 → 2 添加主机 → 3 全部预检 → 4 下发场景 → 5 同步起压 → 6 日志汇总 → 7 输出报告。"));
     return TRUE;
 }
 
@@ -110,6 +112,9 @@ void CMultiHostCtrlDlg::SetupList()
     m_lstHosts.InsertColumn(7, _T("最后活动"), LVCFMT_LEFT, 70);
     m_lstHosts.InsertColumn(8, _T("版本"), LVCFMT_LEFT, 100);
     m_lstHosts.InsertColumn(9, _T("配置"), LVCFMT_LEFT, 140);
+    m_lstHosts.InsertColumn(10, _T("已注册 本次/累计"), LVCFMT_RIGHT, 108);
+    m_lstHosts.InsertColumn(11, _T("平台IP"), LVCFMT_LEFT, 110);
+    m_lstHosts.InsertColumn(12, _T("任务"), LVCFMT_LEFT, 80);
 }
 
 void CMultiHostCtrlDlg::InsertLocalRow()
@@ -596,7 +601,7 @@ void CMultiHostCtrlDlg::OnCollect()
 
 void CMultiHostCtrlDlg::OnExport()
 {
-    if (m_nMergedRows <= 0) { AppendEvent(_T("尚无可导出台账，请先点「收数汇总」。")); return; }
+    if (m_nMergedRows <= 0) { AppendEvent(_T("尚无可导出台账，请先点「日志汇总」。")); return; }
 
     CString sDir = ExeDir() + _T("\\stats");
     ::CreateDirectory(sDir, NULL);
@@ -657,10 +662,12 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
             if (bFirst)
             {
                 CString sEvt;
-                sEvt.Format(_T("主机状态已上报：%s:%s 在线 %d / 台数 %d"),
+                sEvt.Format(_T("主机状态已上报：%s:%s 在线 %d / 台数 %d / 已注册 %d / 平台 %s / 任务 %s"),
                     (LPCTSTR)m_lstHosts.GetItemText(nRow, 1),
                     (LPCTSTR)m_lstHosts.GetItemText(nRow, 2),
-                    st.online, st.target);
+                    st.online, st.target, st.regThis,
+                    (LPCTSTR)pMsg->Get(_T("plat"), _T("-")),
+                    (LPCTSTR)pMsg->Get(_T("task"), _T("-")));
                 AppendEvent(sEvt);
             }
             CString sOnline; sOnline.Format(_T("%d"), st.online);
@@ -671,6 +678,10 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
             else if (sPrev == _T("配置就绪") || sPrev == _T("配置不一致") || sPrev == _T("配置下发中")) sState = sPrev;
             m_lstHosts.SetItemText(nRow, 6, sState);
             m_lstHosts.SetItemText(nRow, 7, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
+            CString sRegCol; sRegCol.Format(_T("%d/%d"), pMsg->GetInt(_T("reg_this")), pMsg->GetInt(_T("reg_ok")));
+            m_lstHosts.SetItemText(nRow, 10, sRegCol);
+            m_lstHosts.SetItemText(nRow, 11, pMsg->Get(_T("plat")));
+            m_lstHosts.SetItemText(nRow, 12, pMsg->Get(_T("task")));
         }
         RefreshKpi();
         delete pMsg;
@@ -912,13 +923,20 @@ void CMultiHostCtrlDlg::SendApplyConfig(int nRow)
 
 void CMultiHostCtrlDlg::OnRegisterAll()
 {
-    CCtrlMsg msg;
-    msg.m_type = _T("register_only");
+    // v21: each row carries its own profile so the agent registers with the
+    //        parameters the controller actually shows, not stale local values
     int nSent = 0;
     for (size_t i = 0; i < m_clients.size(); ++i)
     {
         if (!WantRow((int)i)) continue;
-        if (m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg)) ++nSent;
+        if (!m_clients[i] || !m_clients[i]->IsConnected()) continue;
+        CfgProfile& c = RowCfg((int)i);
+        CCtrlMsg msg;
+        msg.m_type = _T("register_only");
+        msg.SetInt(_T("count"), c.count);
+        msg.Set(_T("prefix"), c.prefix);
+        msg.SetInt(_T("start_no"), c.startNo);
+        if (m_clients[i]->Send(msg)) ++nSent;
     }
     CString sEvt;
     sEvt.Format(_T("已发出开始注册指令，%d 台主机受理"), nSent);
@@ -990,7 +1008,7 @@ void CMultiHostCtrlDlg::DoPhase(int nPhase)
         SetTimer(200, 60000, NULL);
         break;
     case 4:
-        s = _T("步骤 4/4 收数汇总");
+        s = _T("步骤 4/4 日志汇总");
         KillTimer(200);
         OnCollect();
         m_nPhase = 0;
