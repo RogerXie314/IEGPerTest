@@ -13744,6 +13744,9 @@ LRESULT CWLServerTestDlg::OnAppendLogOutput(WPARAM wParam, LPARAM /*lParam*/)
 {
 	CString* pStr = (CString*)wParam;
 	if (!pStr) return 0;
+
+	// v20: ES_READONLY edits silently ignore ReplaceSel; lift it while writing
+	const BOOL bReadOnly = m_editLogOutput.SetReadOnly(FALSE);
 	int nLen = m_editLogOutput.GetWindowTextLength();
 	m_editLogOutput.SetSel(nLen, nLen);
 		CString strTime;
@@ -13755,6 +13758,7 @@ LRESULT CWLServerTestDlg::OnAppendLogOutput(WPARAM wParam, LPARAM /*lParam*/)
 	// v9: 从顶部显示，不自动滚到底??
 	m_editLogOutput.SetSel(0, 0);
 	m_editLogOutput.PostMessage(EM_SCROLL, SB_TOP, 0);
+	m_editLogOutput.SetReadOnly(bReadOnly);
 	delete pStr;
 	return 0;
 }
