@@ -13674,6 +13674,7 @@ void CWLServerTestDlg::OnBnClickedLogHelp()
 void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent == 100) { SampleStats(); SendStatus(); return; }
+	if (nIDEvent == 103) { LocalSampleStats(); return; }
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
 	if (nIDEvent == 102)
 	{
@@ -14159,6 +14160,8 @@ BOOL CWLServerTestDlg::StartLocalScene(int nClients)
 	if (nClients <= 0) return FALSE;
 	m_nLocalPendingCount = nClients;
 	AfxBeginThread(LocalSceneProc, this);
+	::InterlockedExchange((LONG*)&m_bLocalSceneOn, 1);
+	SetTimer(103, 60000, NULL);
 	return TRUE;
 }
 
@@ -14184,6 +14187,13 @@ void CWLServerTestDlg::RunLocalScene(int)
 	}
 
 	m_bLocalSceneOn = TRUE;
+	// 本机台账：起压前启动采集，按分钟样本写入 logs\stats.csv
+	::CreateDirectory(m_sAgentLogDir, NULL);
+	CString sLocalTag = m_sAgentHost + _T("_local");   // 与被控同机时避免共用同一 stats.csv
+	CString sLocalHostDir = m_sAgentLogDir + _T("\\") + sLocalTag;
+	::CreateDirectory(sLocalHostDir, NULL);
+	CStatsCollector::Instance().Begin(m_sAgentLogDir, sLocalTag, _T("local"));
+	LocalSampleStats();   // Begin 之后立即记首行（线程安全，内部临界区）
 	if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
 		m_pCtrlDlg->AppendEvent(_T("本机起压：后台开始（注册+心跳）。"));
 	BOOL bOk = StartSceneCore(nLocal, 0);
@@ -14196,6 +14206,7 @@ void CWLServerTestDlg::RunLocalScene(int)
 void CWLServerTestDlg::StopLocalScene()
 {
 	if (!m_bLocalSceneOn) return;
+	KillTimer(103);
 	OnBnClickedHbStop();
 	::InterlockedExchange(&m_bAgentRunning, 0);
 	m_bLocalSceneOn = FALSE;
@@ -14417,7 +14428,9 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.SetInt(_T("count"), _ttoi(sCntRead));
 		reply.Set(_T("version"), sVerRead);
 		reply.SetInt(_T("hb_ms"), _ttoi(sHbRead));
-		AgentBanner(_T("配置已应用"));
+		CString sApplyBanner;
+		sApplyBanner.Format(_T("配置已应用｜%s / %d台 / %s"), (LPCTSTR)sPrefix, nCount, (LPCTSTR)sVer);
+		AgentBanner(sApplyBanner);
 	}
 	else if (pMsg->m_type == _T("register_only"))
 	{
@@ -14476,6 +14489,14 @@ ULONGLONG CWLServerTestDlg::NowEpochMs()
 	li.LowPart  = ft.dwLowDateTime;
 	li.HighPart = ft.dwHighDateTime;
 	return (li.QuadPart - 116444736000000000ULL) / 10000ULL;
+}
+
+void CWLServerTestDlg::LocalSampleStats()
+{
+	if (!m_bLocalSceneOn) return;
+	int nOnline = GetLocalClientCount();
+	int nReg = (int)g_nTotalRegistered_ClientCount;
+	CStatsCollector::Instance().Sample(nOnline, nReg, m_bLocalSceneOn ? 1 : 0, 0);
 }
 
 void CWLServerTestDlg::SampleStats()

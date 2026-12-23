@@ -72,5 +72,6 @@ private:
     CfgProfile& RowCfg(int nRow);
     bool AnyRowChecked();
     bool WantRow(int nRow);
+    void MergeLocalStats();
     int m_nLocalPending;
 };

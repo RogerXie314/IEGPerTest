@@ -12,8 +12,7 @@ namespace
     const TCHAR* kScenarios[] = {
         _T("S1 万台注册与1小时在线"),
         _T("S2 批量下发与审计"),
-        _T("S3 大流量综合"),
-        _T("S7 批量断网与恢复")
+        _T("S3 大流量综合")
     };
 }
 
@@ -475,6 +474,81 @@ void CMultiHostCtrlDlg::OnStartAll()
     }
 }
 
+void CMultiHostCtrlDlg::MergeLocalStats()
+{
+    // 与 RunLocalScene 写入一致：<exe>\logs\<机器名>_local\stats.csv
+    TCHAR szPath[MAX_PATH] = { 0 };
+    ::GetModuleFileName(NULL, szPath, MAX_PATH);
+    CString sExe = szPath;
+    CString sBase = sExe.Left(sExe.ReverseFind(_T('\\')) + 1);
+    TCHAR szLocalHost[64] = { 0 };
+    DWORD dwLocalLen = sizeof(szLocalHost) / sizeof(szLocalHost[0]);
+    ::GetComputerName(szLocalHost, &dwLocalLen);
+    CString sLocal = sBase + _T("logs\\") + szLocalHost + _T("_local\\stats.csv");
+    CString sOutDir = sBase + _T("stats");
+    ::CreateDirectory(sOutDir, NULL);
+    CString sOut = sOutDir + _T("\\merged_stats.csv");
+    FILE* fIn = NULL;
+    if (_tfopen_s(&fIn, sLocal, _T("rt")) != 0 || fIn == NULL)
+    {
+        // 文件缺失（如起压未采样/被清理）：直接写一行本机状态快照，保证本机台账并入
+        int nLoc = GetLocalCount();
+        if (nLoc <= 0) return;
+        FILE* fOutS = NULL;
+        if (_tfopen_s(&fOutS, sOut, _T("a")) == 0 && fOutS != NULL)
+        {
+            fseek(fOutS, 0, SEEK_END);
+            if (ftell(fOutS) == 0)
+                _fputts(_T("ts,host,scenario,online,reg_ok,reg_fail,hb_sent,hb_ack,hb_fail,cfg_sent,cfg_ok,cfg_partial,cfg_retry,cfg_fail,log_sent,file_sent,threads,handles,cpu,mem_mb\r\n"), fOutS);
+            CString sTs = CTime::GetCurrentTime().Format(_T("%Y-%m-%d %H:%M:%S"));
+            CString sSnapshot;
+            sSnapshot.Format(_T("%s,%s,local,%d,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\r\n"),
+                (LPCTSTR)sTs, szLocalHost, nLoc);
+            _fputts(sSnapshot, fOutS);
+            fclose(fOutS);
+            m_nMergedRows += 1;
+            m_mapHostRows[_T("本机")] += 1;
+            ++m_nCollectedHosts;
+            CString sEvtS;
+            sEvtS.Format(_T("收到台账：本机 1 行（当前状态快照：%d 台）已并入 merged_stats.csv，累计 %d 行 / %d 台已收"),
+                nLoc, m_nMergedRows, m_nCollectedHosts);
+            AppendEvent(sEvtS);
+        }
+        return;
+    }
+    int nRows = 0;
+    FILE* fOut = NULL;
+    if (_tfopen_s(&fOut, sOut, _T("a")) == 0 && fOut != NULL)
+    {
+        fseek(fOut, 0, SEEK_END);
+        if (ftell(fOut) == 0)
+            _fputts(_T("ts,host,scenario,online,reg_ok,reg_fail,hb_sent,hb_ack,hb_fail,cfg_sent,cfg_ok,cfg_partial,cfg_retry,cfg_fail,log_sent,file_sent,threads,handles,cpu,mem_mb\r\n"), fOut);
+        TCHAR line[4096];
+        bool bFirst = true;
+        while (_fgetts(line, 4096, fIn) != NULL)
+        {
+            if (bFirst && _tcsncmp(line, _T("ts,"), 3) == 0) { bFirst = false; continue; }
+            bFirst = false;
+            if (line[0] == 0 || line[0] == 0x0A || line[0] == 0x0D) continue;
+            _fputts(line, fOut);
+            ++nRows;
+        }
+        fclose(fOut);
+    }
+    fclose(fIn);
+    if (nRows > 0)
+    {
+        m_nMergedRows += nRows;
+        m_mapHostRows[_T("本机")] += nRows;
+        ++m_nCollectedHosts;
+        CString sEvt;
+        sEvt.Format(_T("收到台账：本机 %d 行（已并入 merged_stats.csv，累计 %d 行 / %d 台已收）"),
+            nRows, m_nMergedRows, m_nCollectedHosts);
+        AppendEvent(sEvt);
+    }
+}
+
+
 void CMultiHostCtrlDlg::OnStopAll()
 {
     CCtrlMsg msg;
@@ -515,10 +589,9 @@ void CMultiHostCtrlDlg::OnCollect()
     }
 
     CString sEvt;
-    sEvt.Format(_T("已请求收数，%d 台主机受理（合并与台账在 M3）"), nSent);
+    sEvt.Format(_T("已请求收数，%d 台主机受理"), nSent);
     AppendEvent(sEvt);
-    if (GetLocalCount() > 0)
-        AppendEvent(_T("本机台账写在本机 exe 目录 logs 下（stats.csv）；与远程台账的合并格式将在日志任务改造中统一。"));
+    MergeLocalStats();
 }
 
 void CMultiHostCtrlDlg::OnExport()
