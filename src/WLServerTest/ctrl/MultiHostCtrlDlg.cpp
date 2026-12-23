@@ -8,15 +8,12 @@
 
 namespace
 {
+    // 只保留 4 个主要场景（评审意见：场景过多且难理解）
     const TCHAR* kScenarios[] = {
         _T("S1 万台注册与1小时在线"),
         _T("S2 批量下发与审计"),
         _T("S3 大流量综合"),
-        _T("S4 重装恢复"),
-        _T("S5 迁移与终端侧改动"),
-        _T("S6 查询与导出"),
-        _T("S7 批量断网与恢复"),
-        _T("S8 混合版本分布")
+        _T("S7 批量断网与恢复")
     };
 }
 
@@ -962,6 +959,8 @@ void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
             {
                 m_lstHosts.SetItemText(i, 6, _T("已重连"));
                 AppendEvent(_T("重连成功：") + sIp);
+                SendApplyConfig(i);   // 重连后自动按该行配置重发
+                AppendEvent(_T("重连后已自动重发该主机配置。"));
             }
             else { bRetry = true; AppendEvent(_T("重连失败：") + sIp); }
         }
