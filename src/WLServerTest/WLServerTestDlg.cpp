@@ -618,7 +618,19 @@ ON_MESSAGE(WM_APP+100, &CWLServerTestDlg::OnAppendLogOutput)
 END_MESSAGE_MAP()
 namespace {
 	void DebugTrace(const char* szMsg) {
-		HANDLE hFile = CreateFileA("WLTest_Debug.txt", GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		// v22: land debug log under <exe>\logs\<host>\debug.log so it can be collected
+		char szDbgPath[MAX_PATH] = { 0 };
+		::GetModuleFileNameA(NULL, szDbgPath, MAX_PATH);
+		char* pSlash = strrchr(szDbgPath, '\\');
+		if (pSlash) *(pSlash + 1) = 0; else szDbgPath[0] = 0;
+		strcat_s(szDbgPath, MAX_PATH, "logs");
+		::CreateDirectoryA(szDbgPath, NULL);
+		char szDbgHost[64] = { 0 }; DWORD dwDbgHost = 64;
+		::GetComputerNameA(szDbgHost, &dwDbgHost);
+		strcat_s(szDbgPath, MAX_PATH, "\\"); strcat_s(szDbgPath, MAX_PATH, szDbgHost);
+		::CreateDirectoryA(szDbgPath, NULL);
+		strcat_s(szDbgPath, MAX_PATH, "\\debug.log");
+		HANDLE hFile = CreateFileA(szDbgPath, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		if (hFile != INVALID_HANDLE_VALUE) {
 			DWORD dwWritten = 0;
 			SetFilePointer(hFile, 0, NULL, FILE_END);
@@ -3029,7 +3041,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 
-		g_nTotalRegistered_ClientCount = m_iPreviousRegistered_ClientCount;//lzq:Dlg?????????Ini-->g_nTotalRegistered_ClientCount
+		g_nTotalRegistered_ClientCount = 0;   // v22: history stays in m_iPreviousRegistered_ClientCount, not counted as this-run//lzq:Dlg?????????Ini-->g_nTotalRegistered_ClientCount
 
 
 
@@ -5353,6 +5365,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	// 远程调用时补齐默认前缀与起始 IP，避免空值导致注册失败
 	if (m_bRemoteInvoke)
 	{
+		UpdateData(TRUE);   // v22: remote invoke must sync controls->members like a real click
 		if (m_strEditCtrl_ToRegisterClient_ClientIDPrefix.IsEmpty())
 			m_strEditCtrl_ToRegisterClient_ClientIDPrefix = _T("client");
 	}
@@ -14486,6 +14499,13 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		{
 			SetDlgItemText(IDC_EDIT_IDPRE, sPf);
 			GetDlgItemText(IDC_EDIT_IDPRE, m_strEditCtrl_ToRegisterClient_ClientIDPrefix);
+		}
+		CString sIpR = pMsg->Get(_T("start_ip"));
+		if (!sIpR.IsEmpty())
+		{
+			int ia = 0, ib = 0, ic = 0, id = 0;
+			if (_stscanf_s(sIpR, _T("%d.%d.%d.%d"), &ia, &ib, &ic, &id) == 4)
+				m_ctrlBox_ToRegisterClient_FirstClientIP.SetAddress((BYTE)ia, (BYTE)ib, (BYTE)ic, (BYTE)id);
 		}
 		int nStartNo = pMsg->GetInt(_T("start_no"), 0);
 		if (nStartNo > 0)

@@ -59,6 +59,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
         pUploadBtn->ShowWindow(SW_HIDE);   // 双击主机行改配置并保存即下发，上传配置不再需要
     SetupList();
     InsertLocalRow();
+    LoadHosts();   // v22: restore last host list
     FillScenarios();
     SetTimer(302, 2000, NULL);
     SetDlgItemText(IDC_MH_EDIT_ADDR, _T("127.0.0.1"));
@@ -84,6 +85,7 @@ void CMultiHostCtrlDlg::OnOK()
 
 void CMultiHostCtrlDlg::OnCancel()
 {
+    SaveHosts();   // v22: keep host list for next open
     for (size_t i = 0; i < m_clients.size(); ++i)
     {
         if (m_clients[i])
@@ -597,6 +599,20 @@ void CMultiHostCtrlDlg::OnCollect()
     sEvt.Format(_T("已请求收数，%d 台主机受理"), nSent);
     AppendEvent(sEvt);
     MergeLocalStats();
+
+    // v22: merge local debug log so failures can be located from the report folder
+    {
+        TCHAR szHost[64] = { 0 }; DWORD dwHost = 64;
+        ::GetComputerName(szHost, &dwHost);
+        CString sSrc = ExeDir() + _T("\\logs\\") + szHost + _T("\\debug.log");
+        CString sStats = ExeDir() + _T("\\stats");
+        ::CreateDirectory(sStats, NULL);
+        if (PathFileExists(sSrc))
+        {
+            ::CopyFile(sSrc, sStats + _T("\\merged_debug.log"), FALSE);
+            AppendEvent(_T("调试日志已汇总：stats\\merged_debug.log（被控端 debug 日志位于各被控机 logs\\<机器名>\\debug.log）"));
+        }
+    }
 }
 
 void CMultiHostCtrlDlg::OnExport()
@@ -859,9 +875,121 @@ void CMultiHostCtrlDlg::OnHostDblClk(NMHDR* pNMHDR, LRESULT* pResult)
     LPNMITEMACTIVATE p = (LPNMITEMACTIVATE)pNMHDR;
     *pResult = 0;
     if (p == NULL || p->iItem < 0) return;
-    if (m_lstHosts.GetItemData(p->iItem) == LocalRowData) return;
+    // v22: local row is editable too; its config is applied to the main dialog
+    if (m_lstHosts.GetItemData(p->iItem) == LocalRowData)
+    {
+        m_lstHosts.SetItemState(p->iItem, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        OnLocalRowDblClk();
+        return;
+    }
     m_lstHosts.SetItemState(p->iItem, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     OnCfgProfile();
+}
+
+void CMultiHostCtrlDlg::SaveHosts()
+{
+    CString sIni = ExeDir() + _T("\\WLServerTest.ini");
+    int nRowCount = m_lstHosts.GetItemCount();
+    int nSaved = 0;
+    for (int i = 1; i < nRowCount; ++i)
+    {
+        if (m_lstHosts.GetItemData(i) == LocalRowData) continue;
+        CfgProfile& c = RowCfg(i);
+        CString sVal;
+        sVal.Format(_T("%s|%s|%s|%s|%s|%d|%s"),
+            (LPCTSTR)m_lstHosts.GetItemText(i, 1), (LPCTSTR)m_lstHosts.GetItemText(i, 2),
+            (LPCTSTR)m_lstHosts.GetItemText(i, 3), (LPCTSTR)c.prefix, (LPCTSTR)c.startIp,
+            c.startNo, (LPCTSTR)c.version);
+        CString sKey; sKey.Format(_T("Host%d"), nSaved + 1);
+        ::WritePrivateProfileString(_T("CtrlHosts"), sKey, sVal, sIni);
+        ++nSaved;
+    }
+    CString sCnt; sCnt.Format(_T("%d"), nSaved);
+    ::WritePrivateProfileString(_T("CtrlHosts"), _T("Count"), sCnt, sIni);
+}
+
+void CMultiHostCtrlDlg::LoadHosts()
+{
+    CString sIni = ExeDir() + _T("\\WLServerTest.ini");
+    int nCount = (int)::GetPrivateProfileInt(_T("CtrlHosts"), _T("Count"), 0, sIni);
+    if (nCount <= 0) return;
+    int nRestored = 0;
+    for (int k = 1; k <= nCount; ++k)
+    {
+        CString sKey; sKey.Format(_T("Host%d"), k);
+        TCHAR szBuf[1024] = { 0 };
+        ::GetPrivateProfileString(_T("CtrlHosts"), sKey, _T(""), szBuf, 1024, sIni);
+        CString sVal = szBuf;
+        if (sVal.IsEmpty()) continue;
+        CString a[7];
+        for (int f = 0; f < 7; ++f) AfxExtractSubString(a[f], sVal, f, _T('|'));
+        CString sIp = a[0]; sIp.Trim();
+        if (sIp.IsEmpty()) continue;
+
+        int nRow = m_lstHosts.GetItemCount();
+        int nRemote = nRow - 1;
+        CString sRole;
+        if (nRemote < 26) sRole.Format(_T("%c"), (TCHAR)(_T('A') + nRemote));
+        else              sRole.Format(_T("N%02d"), nRemote + 1);
+        m_lstHosts.InsertItem(nRow, sRole);
+        m_lstHosts.SetItemText(nRow, 1, sIp);
+        m_lstHosts.SetItemText(nRow, 2, a[1]);
+        m_lstHosts.SetItemText(nRow, 3, a[2]);
+        m_lstHosts.SetItemText(nRow, 5, _T("0"));
+        m_lstHosts.SetItemText(nRow, 6, _T("未连接（已恢复）"));
+        m_lstHosts.SetItemText(nRow, 8, a[6]);
+        CString sCfgTip; sCfgTip.Format(_T("待下发：%s台/%s"), (LPCTSTR)a[2], (LPCTSTR)a[6]);
+        m_lstHosts.SetItemText(nRow, 9, sCfgTip);
+        m_lstHosts.SetItemData(nRow, nRow);
+
+        CfgProfile& c = RowCfg(nRow);
+        c.prefix = a[3];
+        c.startIp = a[4];
+        c.startNo = _ttoi(a[5]);
+        c.version = a[6];
+        c.count = _ttoi(a[2]);
+
+        while ((int)m_clients.size() <= nRow) m_clients.push_back(NULL);
+        ++nRestored;
+    }
+    if (nRestored > 0)
+    {
+        CString sEvt; sEvt.Format(_T("已恢复上次添加的 %d 台被控端（未自动连接，点「全部预检」再连）。"), nRestored);
+        AppendEvent(sEvt);
+    }
+}
+void CMultiHostCtrlDlg::OnLocalRowDblClk()
+{
+    if (m_pCfg == NULL) m_pCfg = new CCfgProfileDlg(this);
+    m_pCfg->LoadFrom(m_defCfg);
+    if (m_pCfg->DoModal() != IDOK) return;
+    m_pCfg->StoreTo(m_defCfg);
+
+    CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
+    if (pMain == NULL) return;
+    CString s;
+    if (!m_defCfg.srvIp.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_SERV_IP, m_defCfg.srvIp);
+    if (m_defCfg.srvPort > 0)
+    {
+        s.Format(_T("%d"), m_defCfg.srvPort);
+        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT, s);
+        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT2, s);
+    }
+    if (m_defCfg.count > 0)
+    {
+        s.Format(_T("%d"), m_defCfg.count);
+        pMain->SetDlgItemText(IDC_COMBO_REG_COUNT, s);
+    }
+    if (!m_defCfg.prefix.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_IDPRE, m_defCfg.prefix);
+    if (m_defCfg.startNo > 0)
+    {
+        s.Format(_T("%d"), m_defCfg.startNo);
+        pMain->SetDlgItemText(IDC_EDIT_STARTNUM, s);
+    }
+    if (!m_defCfg.startIp.IsEmpty()) pMain->SetDlgItemText(IDC_IPADDRESS_CLIENT, m_defCfg.startIp);
+    pMain->UpdateData(FALSE);
+    pMain->AppendLogOutput(_T("本机配置已应用到主界面（双击本机行修改）。"));
+    AppendEvent(_T("本机配置已保存并应用到主界面。"));
 }
 
 void CMultiHostCtrlDlg::OnLogTask()
@@ -936,6 +1064,7 @@ void CMultiHostCtrlDlg::OnRegisterAll()
         msg.SetInt(_T("count"), c.count);
         msg.Set(_T("prefix"), c.prefix);
         msg.SetInt(_T("start_no"), c.startNo);
+        msg.Set(_T("start_ip"), c.startIp);
         if (m_clients[i]->Send(msg)) ++nSent;
     }
     CString sEvt;

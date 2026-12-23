@@ -34,6 +34,9 @@ protected:
     afx_msg void OnHeartbeatAll();
     afx_msg void OnLogTask();
     afx_msg void OnHostDblClk(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnLocalRowDblClk();   // v22: local row editable, applies to main dialog
+    void SaveHosts();          // v22: persist host list across close/reopen
+    void LoadHosts();          // v22: restore host list on open
     afx_msg void OnNextPhase();
     afx_msg void OnTimer(UINT_PTR nIDEvent);
     afx_msg LRESULT OnCtrlMsg(WPARAM wParam, LPARAM lParam);
