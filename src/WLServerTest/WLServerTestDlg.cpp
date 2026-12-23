@@ -14165,6 +14165,7 @@ void CWLServerTestDlg::RunLocalRegister()
 	m_bRemoteInvoke = TRUE;
 	OnBnClicked_RegisterClients();
 	m_bRemoteInvoke = FALSE;
+	m_bAgentRegRunning = FALSE;
 	if (m_bAgentModeOn) SendStatus();   // 注册结束立即回传状态（已注册台数等）
 }
 
@@ -14359,28 +14360,48 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		}
 		else
 		{
-			::InterlockedExchange(&m_bAgentRunning, 1);
-			int nClients = m_nAgentClients > 0 ? m_nAgentClients : 1;
-			PostMessage(WM_AGENT_START_REMOTE, (WPARAM)nClients, (LPARAM)0);
 			reply.m_type = _T("ack");
 			reply.Set(_T("stage"), _T("start"));
-			AgentBanner(_T("打压中"));
+			if (m_bAgentRunning)
+			{
+				reply.SetInt(_T("already"), 1);
+				AppendLogOutput(_T("打压已在运行：忽略重复的起压指令。"));
+			}
+			else
+			{
+				::InterlockedExchange(&m_bAgentRunning, 1);
+				int nClients = m_nAgentClients > 0 ? m_nAgentClients : 1;
+				PostMessage(WM_AGENT_START_REMOTE, (WPARAM)nClients, (LPARAM)0);
+				AgentBanner(_T("打压中"));
+			}
 		}
 	}
 	else if (pMsg->m_type == _T("log_task"))
 	{
 		// 后台线程执行，先回执避免阻塞控制通道
-		AfxBeginThread(LocalLogProc, this);
+		BOOL bLogAlready = m_bAgentLogRunning;
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("log_task"));
-		AppendLogOutput(_T("已按主控指令启动日志任务（后台）。"));
-		AgentBanner(_T("日志任务已启动"));
+		if (bLogAlready)
+		{
+			reply.SetInt(_T("already"), 1);
+			AppendLogOutput(_T("日志任务已在运行：忽略重复指令，未新增任务。"));
+		}
+		else
+		{
+			m_bAgentLogRunning = TRUE;
+			AfxBeginThread(LocalLogProc, this);
+			AgentBanner(_T("日志任务已启动"));
+		}
 	}
 	else if (pMsg->m_type == _T("stop"))
 	{
 		// 真停止：停场景标志、停对时、停日志任务循环与心跳任务
 		::InterlockedExchange(&m_bAgentRunning, 0);
 		::InterlockedExchange((LONG*)&m_bLocalSceneOn, 0);
+		m_bAgentRegRunning = FALSE;
+		m_bAgentHbRunning = FALSE;
+		m_bAgentLogRunning = FALSE;
 		KillTimer(101);
 		g_bStopLogTask = TRUE;
 		OnBnClickedLogStop();
@@ -14514,10 +14535,20 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			SetDlgItemText(IDC_EDIT_STARTNUM, sR);
 			GetDlgItemText(IDC_EDIT_STARTNUM, m_strEditCtrl_ToRegisterClient_StartNum);
 		}
-		AfxBeginThread(LocalRegProc, this);
+		BOOL bAlready = m_bAgentRegRunning;
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("register"));
-		AgentBanner(_T("注册已启动"));
+		if (bAlready)
+		{
+			reply.SetInt(_T("already"), 1);
+			AppendLogOutput(_T("注册任务已在运行：忽略重复指令，未新增任务。"));
+		}
+		else
+		{
+			m_bAgentRegRunning = TRUE;
+			AfxBeginThread(LocalRegProc, this);
+			AgentBanner(_T("注册已启动"));
+		}
 	}
 	else if (pMsg->m_type == _T("hb_only"))
 	{
@@ -14537,10 +14568,20 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			sH.Format(_T("%d"), nHbMs);
 			m_comHB_Interval.SetWindowText(sH);
 		}
-		AfxBeginThread(LocalHbProc, this);
+		BOOL bHbAlready = m_bAgentHbRunning;
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("hb"));
-		AgentBanner(_T("心跳已启动"));
+		if (bHbAlready)
+		{
+			reply.SetInt(_T("already"), 1);
+			AppendLogOutput(_T("心跳任务已在运行：忽略重复指令，未新增任务。"));
+		}
+		else
+		{
+			m_bAgentHbRunning = TRUE;
+			AfxBeginThread(LocalHbProc, this);
+			AgentBanner(_T("心跳已启动"));
+		}
 	}
 	else if (pMsg->m_type == _T("arm"))
 	{

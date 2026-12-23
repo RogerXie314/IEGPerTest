@@ -63,8 +63,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     LoadHosts();   // v22: restore last host list
     FillScenarios();
     SetTimer(302, 2000, NULL);
-    SetDlgItemText(IDC_MH_EDIT_ADDR, _T("127.0.0.1"));
-    SetDlgItemText(IDC_MH_EDIT_HOSTTOTAL, _T("2000"));
+    // v24: top address/count inputs removed from console
     SetDlgItemText(IDC_MH_ST_PHASE, _T("步骤 0/4 就绪"));
     // v23: EPS/QPS/并发 inputs removed from console UI
     RefreshSummary();
@@ -238,12 +237,15 @@ void CMultiHostCtrlDlg::RefreshKpi()
 
 void CMultiHostCtrlDlg::OnAddHost()
 {
-    // v23: collect address/count from the Add-Host dialog
+    // v24: top inputs removed; remember last dialog values as prefill
+    static CString sLastAddAddr;
+    static int nLastAddCount = 2000;
     CAddHostDlg dlg(this);
-    GetDlgItemText(IDC_MH_EDIT_ADDR, dlg.m_addr);
-    dlg.m_count = GetDlgItemInt(IDC_MH_EDIT_HOSTTOTAL, NULL, FALSE);
-    if (dlg.m_count <= 0) dlg.m_count = 2000;
+    dlg.m_addr = sLastAddAddr;
+    dlg.m_count = nLastAddCount > 0 ? nLastAddCount : 2000;
     if (dlg.DoModal() != IDOK) return;
+    sLastAddAddr = dlg.m_addr;
+    nLastAddCount = dlg.m_count;
     CString sAddr = dlg.m_addr;
     sAddr.Trim();
 

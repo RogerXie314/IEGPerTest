@@ -414,10 +414,14 @@ public:
 	int             m_nAgentClients;
 int             m_nAgentHbMinutes;   // 下发的心跳时长(min)，起压时使用
 BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
+	BOOL            m_bAgentRegRunning;   // v24: one register task at a time
+	BOOL            m_bAgentHbRunning;    // v24: one heartbeat task at a time
+	BOOL            m_bAgentLogRunning;   // v24: one log task at a time
 	volatile LONG   m_bAgentRunning;
 	ULONGLONG       m_ullAgentT0;
 	CString         m_sAgentLogDir;
 	CString         m_sAgentHost;
+	CString m_sAgentTaskState;   // 当前任务状态（横幅同源，随状态上报）
 	BOOL            m_bRemoteInvoke;   // 远程调用时跳过输入校验弹框
 	afx_msg void OnModeSelect();
 	afx_msg void OnBnClickedOpenCtrl();
@@ -444,7 +448,9 @@ void StopLocalScene();
 	void LocalSampleStats();   // 本机台账采样（定时器 103）                    // 进程内本机停止
 void ScheduleLocalScene(int nClients);    // 本机行：5 秒后进程内起压（定时器 102）
 void ApplyLocalServerInfo(LPCTSTR pszIp, int nPort);   // 本机起压前补齐服务器信息
-void StartLocalRegister();    // 本机进程内只注册
+void StartLocalRegister();
+	BOOL IsAgentModeOn() const;   // 供类外回调判断被控模式（按钮置灰恢复）
+	void LockLocalButtons(BOOL bLock);   // 被控模式本地按钮置灰/恢复    // 本机进程内只注册
 void StartLocalHeartbeat();   // 本机进程内只心跳
 void RunLocalRegister();      // 工作线程：只注册
 void RunLocalHeartbeat();     // 工作线程：只心跳
