@@ -412,6 +412,8 @@ public:
 	CControlServer* m_pAgentServer;
 	CString         m_sAgentScenario;
 	int             m_nAgentClients;
+int             m_nAgentHbMinutes;   // 下发的心跳时长(min)，起压时使用
+BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
 	volatile LONG   m_bAgentRunning;
 	ULONGLONG       m_ullAgentT0;
 	CString         m_sAgentLogDir;
@@ -426,6 +428,7 @@ public:
 	int m_nCfgQps;
 	int m_nFileConc;
 	CMultiHostCtrlDlg* m_pCtrlDlg;   // 非模态主控界面
+int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
 	BOOL StartSceneCore(int nClients, int nIntervalMs);
 	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);
 	void SampleStats();
@@ -435,6 +438,16 @@ public:
 	void SendStatus();
 public:
 	CString GetSelectedClientVersion();   // 供主控控制台读取当前版本
+int  GetLocalClientCount();               // 本机台数（主界面注册数量框）
+BOOL StartLocalScene(int nClients);       // 进程内本机起压
+void StopLocalScene();                    // 进程内本机停止
+void ScheduleLocalScene(int nClients);    // 本机行：5 秒后进程内起压（定时器 102）
+void ApplyLocalServerInfo(LPCTSTR pszIp, int nPort);   // 本机起压前补齐服务器信息
+void StartLocalRegister();    // 本机进程内只注册
+void StartLocalHeartbeat();   // 本机进程内只心跳
+void RunLocalRegister();      // 工作线程：只注册
+void RunLocalHeartbeat();     // 工作线程：只心跳
+void RunLocalScene(int nClients);   // 工作线程：起压（注册+心跳）
 	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
 };

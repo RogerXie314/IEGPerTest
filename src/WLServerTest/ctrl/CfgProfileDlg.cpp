@@ -43,6 +43,30 @@ void CCfgProfileDlg::DoDataExchange(CDataExchange* pDX)
     DDX_Text (pDX, IDC_CFG_TCP_EPS,     m_tcpEps);
 }
 
+void CCfgProfileDlg::LoadFrom(const CfgProfile& c)
+{
+    m_serverIp = c.srvIp;      m_serverPort = c.srvPort;
+    m_logIp = c.logIp;         m_logPort = c.logPort;        m_useLog = c.useLog;
+    m_prefix = c.prefix;       m_startNo = c.startNo;        m_startIp = c.startIp;
+    m_count = c.count;         m_same = c.same;
+    m_hbInterval = c.hbInterval; m_hbMinutes = c.hbMinutes;
+    m_version = c.version;
+    m_logTotal = c.logTotal;   m_httpsCount = c.httpsCount;  m_httpsEps = c.httpsEps;
+    m_tcpCount = c.tcpCount;   m_tcpEps = c.tcpEps;
+}
+
+void CCfgProfileDlg::StoreTo(CfgProfile& c) const
+{
+    c.srvIp = m_serverIp;      c.srvPort = m_serverPort;
+    c.logIp = m_logIp;         c.logPort = m_logPort;        c.useLog = m_useLog;
+    c.prefix = m_prefix;       c.startNo = m_startNo;        c.startIp = m_startIp;
+    c.count = m_count;         c.same = m_same;
+    c.hbInterval = m_hbInterval; c.hbMinutes = m_hbMinutes;
+    c.version = m_version;
+    c.logTotal = m_logTotal;   c.httpsCount = m_httpsCount;  c.httpsEps = m_httpsEps;
+    c.tcpCount = m_tcpCount;   c.tcpEps = m_tcpEps;
+}
+
 BEGIN_MESSAGE_MAP(CCfgProfileDlg, CDialog)
 END_MESSAGE_MAP()
 

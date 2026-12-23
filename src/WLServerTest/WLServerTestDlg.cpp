@@ -1354,6 +1354,10 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 
 
+static UINT __stdcall LocalRegProc(LPVOID);
+static UINT __stdcall LocalHbProc(LPVOID);
+static UINT __stdcall LocalSceneProc(LPVOID);
+
 BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
 	ON_BN_CLICKED(IDC_RADIO_MODE_CTRL, &CWLServerTestDlg::OnModeSelect)
 	ON_BN_CLICKED(IDC_RADIO_MODE_AGENT, &CWLServerTestDlg::OnModeSelect)
@@ -2136,6 +2140,9 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_pAgentServer   = NULL;
 	m_sAgentScenario.Empty();
 	m_nAgentClients  = 0;
+	m_nAgentHbMinutes = 7200;
+	m_bLocalSceneOn = FALSE;
+	m_nLocalPendingCount = 0;
 	m_bAgentRunning  = 0;
 	m_bAgentModeOn   = FALSE;
 	m_nLogEps        = 0;
@@ -9670,7 +9677,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-	if (!CheckServer_IP_Port_HBPort_NotEmpty())
+	if (!m_bRemoteInvoke && !CheckServer_IP_Port_HBPort_NotEmpty())
 
 
 
@@ -9760,7 +9767,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-	if (iNeedHB_ClientCount > g_nHeartBeatNotSending_ClientCount)
+	if (!m_bRemoteInvoke && iNeedHB_ClientCount > g_nHeartBeatNotSending_ClientCount)
 
 
 
@@ -13604,6 +13611,25 @@ void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent == 100) { SampleStats(); SendStatus(); return; }
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
+	if (nIDEvent == 102)
+	{
+		KillTimer(102);
+		int nLocal = m_nLocalPendingCount;
+		m_nLocalPendingCount = 0;
+		if (nLocal > 0)
+		{
+			BOOL bOk = StartLocalScene(nLocal);
+			if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
+			{
+				CString s;
+				if (bOk) s.Format(_T("本机已起压 %d 台（进程内）。"), nLocal);
+				else     s = _T("本机起压失败：请检查主界面注册参数（前缀/起始IP/数量）。");
+				m_pCtrlDlg->AppendEvent(s);
+				m_pCtrlDlg->SetLocalRowState(bOk ? _T("本机打压中") : _T("本机起压失败"));
+			}
+		}
+		return;
+	}
 	if (nIDEvent == 1)
 	{
 		UpdateStatsDisplay();
@@ -13977,6 +14003,122 @@ CString CWLServerTestDlg::GetSelectedClientVersion()
 	if (s.IsEmpty()) s = _T("V300R011C01B090");
 	return s;
 }
+int CWLServerTestDlg::GetLocalClientCount()
+{
+	CString s;
+	m_comRegButton_ToRegisterClient_ClientCount.GetWindowText(s);
+	int n = _ttoi(s);
+	return n > 0 ? n : 0;
+}
+
+void CWLServerTestDlg::ApplyLocalServerInfo(LPCTSTR pszIp, int nPort)
+{
+	if (pszIp != NULL && *pszIp != _T('\0'))
+		m_ServerIPAddress.SetWindowText(pszIp);
+	if (nPort > 0)
+	{
+		CString s; s.Format(_T("%d"), nPort);
+		m_ServerRegPort.SetWindowText(s);
+		m_ServerHBPort.SetWindowText(s);
+	}
+}
+
+void CWLServerTestDlg::ScheduleLocalScene(int nClients)
+{
+	if (nClients <= 0) return;
+	m_nLocalPendingCount = nClients;
+	SetTimer(102, 5000, NULL);
+}
+
+static UINT __stdcall LocalRegProc(LPVOID p)
+{
+	((CWLServerTestDlg*)p)->RunLocalRegister();
+	return 0;
+}
+
+static UINT __stdcall LocalHbProc(LPVOID p)
+{
+	((CWLServerTestDlg*)p)->RunLocalHeartbeat();
+	return 0;
+}
+
+static UINT __stdcall LocalSceneProc(LPVOID p)
+{
+	((CWLServerTestDlg*)p)->RunLocalScene(0);
+	return 0;
+}
+
+void CWLServerTestDlg::StartLocalRegister()
+{
+	AfxBeginThread(LocalRegProc, this);
+}
+
+void CWLServerTestDlg::StartLocalHeartbeat()
+{
+	AfxBeginThread(LocalHbProc, this);
+}
+
+void CWLServerTestDlg::RunLocalRegister()
+{
+	m_bRemoteInvoke = TRUE;
+	OnBnClicked_RegisterClients();
+	m_bRemoteInvoke = FALSE;
+}
+
+void CWLServerTestDlg::RunLocalHeartbeat()
+{
+	m_bRemoteInvoke = TRUE;
+	GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->SendMessage(BM_CLICK);
+	m_bRemoteInvoke = FALSE;
+}
+
+BOOL CWLServerTestDlg::StartLocalScene(int nClients)
+{
+	if (nClients <= 0) return FALSE;
+	m_nLocalPendingCount = nClients;
+	AfxBeginThread(LocalSceneProc, this);
+	return TRUE;
+}
+
+void CWLServerTestDlg::RunLocalScene(int)
+{
+	int nLocal = m_nLocalPendingCount;
+	m_nLocalPendingCount = 0;
+	if (nLocal <= 0) return;
+
+	GetDlgItemText(IDC_EDIT_IDPRE, m_strEditCtrl_ToRegisterClient_ClientIDPrefix);
+	GetDlgItemText(IDC_EDIT_STARTNUM, m_strEditCtrl_ToRegisterClient_StartNum);
+
+	if (m_sAgentLogDir.IsEmpty() || m_sAgentHost.IsEmpty())
+	{
+		TCHAR szPath[MAX_PATH] = { 0 };
+		::GetModuleFileName(NULL, szPath, MAX_PATH);
+		CString sExe = szPath;
+		m_sAgentLogDir = sExe.Left(sExe.ReverseFind(_T('\\')) + 1) + _T("logs");
+		TCHAR szHost[64] = { 0 };
+		DWORD dwLen = sizeof(szHost) / sizeof(szHost[0]);
+		::GetComputerName(szHost, &dwLen);
+		m_sAgentHost = szHost;
+	}
+
+	m_bLocalSceneOn = TRUE;
+	if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
+		m_pCtrlDlg->AppendEvent(_T("本机起压：后台开始（注册+心跳）。"));
+	BOOL bOk = StartSceneCore(nLocal, 0);
+	if (!bOk) m_bLocalSceneOn = FALSE;
+	if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
+		m_pCtrlDlg->AppendEvent(bOk ? _T("本机起压完成（后台）。") : _T("本机起压失败（后台）。"));
+}
+
+
+void CWLServerTestDlg::StopLocalScene()
+{
+	if (!m_bLocalSceneOn) return;
+	OnBnClickedHbStop();
+	::InterlockedExchange(&m_bAgentRunning, 0);
+	m_bLocalSceneOn = FALSE;
+}
+
 
 void CWLServerTestDlg::SendStatus()
 {
@@ -14112,9 +14254,18 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		int nLogPort = pMsg->GetInt(_T("log_port"), 0);
 		if (nLogPort > 0) { s.Format(_T("%d"), nLogPort); m_editLogPort.SetWindowText(s); }
 		CString sPrefix = pMsg->Get(_T("prefix"));
-		if (!sPrefix.IsEmpty()) SetDlgItemText(IDC_EDIT_IDPRE, sPrefix);
+		if (!sPrefix.IsEmpty())
+		{
+			SetDlgItemText(IDC_EDIT_IDPRE, sPrefix);
+			GetDlgItemText(IDC_EDIT_IDPRE, m_strEditCtrl_ToRegisterClient_ClientIDPrefix);
+		}
 		int nStartNo = pMsg->GetInt(_T("start_no"), 0);
-		if (nStartNo > 0) { s.Format(_T("%d"), nStartNo); SetDlgItemText(IDC_EDIT_STARTNUM, s); }
+		if (nStartNo > 0)
+		{
+			s.Format(_T("%d"), nStartNo);
+			SetDlgItemText(IDC_EDIT_STARTNUM, s);
+			GetDlgItemText(IDC_EDIT_STARTNUM, m_strEditCtrl_ToRegisterClient_StartNum);
+		}
 		CString sStartIp = pMsg->Get(_T("start_ip"));
 		if (!sStartIp.IsEmpty())
 		{
@@ -14143,6 +14294,7 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		int nHbMin = pMsg->GetInt(_T("hb_min"), 0);
 		if (nHbMin > 0)
 		{
+			m_nAgentHbMinutes = nHbMin;
 			s.Format(_T("%d"), nHbMin);
 			m_comHB_TotalMinutes.ResetContent();
 			m_comHB_TotalMinutes.AddString(s);
@@ -14168,6 +14320,20 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.Set(_T("version"), sVerRead);
 		reply.SetInt(_T("hb_ms"), _ttoi(sHbRead));
 		AgentBanner(_T("配置已应用"));
+	}
+	else if (pMsg->m_type == _T("register_only"))
+	{
+		AfxBeginThread(LocalRegProc, this);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("register"));
+		AgentBanner(_T("注册已启动"));
+	}
+	else if (pMsg->m_type == _T("hb_only"))
+	{
+		AfxBeginThread(LocalHbProc, this);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("hb"));
+		AgentBanner(_T("心跳已启动"));
 	}
 	else if (pMsg->m_type == _T("arm"))
 	{
@@ -14281,8 +14447,10 @@ BOOL CWLServerTestDlg::StartSceneCore(int nClients, int nIntervalMs)
 	m_comHB_ClientCount.AddString(s);
 	m_comHB_ClientCount.SetCurSel(0);
 
+	CString sHbMin;
+	sHbMin.Format(_T("%d"), m_nAgentHbMinutes > 0 ? m_nAgentHbMinutes : 7200);
 	m_comHB_TotalMinutes.ResetContent();
-	m_comHB_TotalMinutes.AddString(_T("7200"));
+	m_comHB_TotalMinutes.AddString(sHbMin);
 	m_comHB_TotalMinutes.SetCurSel(0);
 
 	GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->SendMessage(BM_CLICK);

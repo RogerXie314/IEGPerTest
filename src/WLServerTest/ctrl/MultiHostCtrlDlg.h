@@ -13,6 +13,7 @@ public:
     enum { IDD = IDD_MULTIHOST_CTRL };
 
     void AppendEvent(LPCTSTR pszMsg);
+    void SetLocalRowState(LPCTSTR pszState);
 
 protected:
     virtual BOOL OnInitDialog();
@@ -29,6 +30,8 @@ protected:
     afx_msg void OnExport();
     afx_msg void OnUploadCfg();
     afx_msg void OnCfgProfile();
+    afx_msg void OnRegisterAll();
+    afx_msg void OnHeartbeatAll();
     afx_msg void OnNextPhase();
     afx_msg void OnTimer(UINT_PTR nIDEvent);
     afx_msg LRESULT OnCtrlMsg(WPARAM wParam, LPARAM lParam);
@@ -41,6 +44,9 @@ private:
     void RefreshSummary();
     void RefreshKpi();
     void DoPhase(int nPhase);
+    void InsertLocalRow();
+    int  GetLocalCount();
+    CString GetLocalVersion();
     void SendApplyConfig(int nRow);
     CString RowIp(int nRow);
 
@@ -59,4 +65,8 @@ private:
     std::map<int, HostStat> m_hostStats;
     int m_nPhase;
     CCfgProfileDlg* m_pCfg;
+    CfgProfile m_defCfg;                 // 默认配置（新增主机时复制）
+    std::vector<CfgProfile> m_rowCfg;    // 各远程行配置（与行号对齐）
+    CfgProfile& RowCfg(int nRow);
+    int m_nLocalPending;
 };

@@ -2,6 +2,26 @@
 #include "../resource.h"
 
 // 控制台下发的压测配置（与主界面模块一一对应）
+struct CfgProfile
+{
+    CString srvIp; int srvPort;
+    CString logIp; int logPort; BOOL useLog;
+    CString prefix; int startNo; CString startIp;
+    int count; BOOL same;
+    int hbInterval; int hbMinutes;
+    CString version;
+    int logTotal; int httpsCount; int httpsEps; int tcpCount; int tcpEps;
+
+    CfgProfile()
+        : srvPort(8441), logPort(0), useLog(FALSE), startNo(1), count(2000), same(FALSE),
+          hbInterval(30000), hbMinutes(7200), logTotal(1000),
+          httpsCount(0), httpsEps(0), tcpCount(5), tcpEps(1)
+    {
+        prefix = _T("WLClient_");
+        startIp = _T("6.6.6.6");
+        version = _T("V300R011C01B090");
+    }
+};
 class CCfgProfileDlg : public CDialog
 {
 public:
@@ -11,9 +31,12 @@ public:
     CString m_serverIp;   int m_serverPort;
     CString m_logIp;      int m_logPort;     BOOL m_useLog;
     CString m_prefix;     int m_startNo;     CString m_startIp;
-    int     m_count;      BOOL m_same;
+    int     m_count;      // 新增主机默认台数（主机行台数为 0 时使用）
+    BOOL    m_same;
     int     m_hbInterval; int m_hbMinutes;
     CString m_version;
+    void LoadFrom(const CfgProfile& c);
+    void StoreTo(CfgProfile& c) const;
     int     m_logTotal;   int m_httpsCount;  int m_httpsEps;
     int     m_tcpCount;   int m_tcpEps;
 
