@@ -3,6 +3,7 @@
 #include "MultiHostCtrlDlg.h"
 #include "../WLServerTestDlg.h"
 #include "UiTheme.h"
+#include "AddHostDlg.h"
 
 #define LocalRowData 0x7FFFFFFF   // 本机行标记
 
@@ -65,9 +66,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     SetDlgItemText(IDC_MH_EDIT_ADDR, _T("127.0.0.1"));
     SetDlgItemText(IDC_MH_EDIT_HOSTTOTAL, _T("2000"));
     SetDlgItemText(IDC_MH_ST_PHASE, _T("步骤 0/4 就绪"));
-    SetDlgItemText(IDC_MH_EDIT_LOG_EPS, _T("100"));
-    SetDlgItemText(IDC_MH_EDIT_CFG_QPS, _T("10"));
-    SetDlgItemText(IDC_MH_EDIT_FILE_CONC, _T("4"));
+    // v23: EPS/QPS/并发 inputs removed from console UI
     RefreshSummary();
 
     CString sTitle;
@@ -117,6 +116,9 @@ void CMultiHostCtrlDlg::SetupList()
     m_lstHosts.InsertColumn(10, _T("已注册 本次/累计"), LVCFMT_RIGHT, 108);
     m_lstHosts.InsertColumn(11, _T("平台IP"), LVCFMT_LEFT, 110);
     m_lstHosts.InsertColumn(12, _T("任务"), LVCFMT_LEFT, 80);
+    m_lstHosts.InsertColumn(13, _T("前缀"), LVCFMT_LEFT, 96);
+    m_lstHosts.InsertColumn(14, _T("起始IP"), LVCFMT_LEFT, 96);
+    m_lstHosts.InsertColumn(15, _T("起始编号"), LVCFMT_RIGHT, 60);
 }
 
 void CMultiHostCtrlDlg::InsertLocalRow()
@@ -131,6 +133,18 @@ void CMultiHostCtrlDlg::InsertLocalRow()
     m_lstHosts.SetItemText(nRow, 6, _T("本机就绪"));
     m_lstHosts.SetItemText(nRow, 8, GetLocalVersion());
     m_lstHosts.SetItemText(nRow, 9, _T("进程内（参数取自主界面）"));
+    {
+        CString sPfx, sSip, sSno;
+        if (CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent())
+        {
+            pMain->GetDlgItemText(IDC_EDIT_IDPRE, sPfx);
+            pMain->GetDlgItemText(IDC_IPADDRESS_CLIENT, sSip);
+            pMain->GetDlgItemText(IDC_EDIT_STARTNUM, sSno);
+        }
+        m_lstHosts.SetItemText(nRow, 13, sPfx);
+        m_lstHosts.SetItemText(nRow, 14, sSip);
+        m_lstHosts.SetItemText(nRow, 15, sSno);
+    }
     m_lstHosts.SetItemData(nRow, LocalRowData);
     if (m_clients.empty()) m_clients.push_back(NULL);
 }
@@ -224,15 +238,14 @@ void CMultiHostCtrlDlg::RefreshKpi()
 
 void CMultiHostCtrlDlg::OnAddHost()
 {
-    CString sAddr;
-    GetDlgItemText(IDC_MH_EDIT_ADDR, sAddr);
+    // v23: collect address/count from the Add-Host dialog
+    CAddHostDlg dlg(this);
+    GetDlgItemText(IDC_MH_EDIT_ADDR, dlg.m_addr);
+    dlg.m_count = GetDlgItemInt(IDC_MH_EDIT_HOSTTOTAL, NULL, FALSE);
+    if (dlg.m_count <= 0) dlg.m_count = 2000;
+    if (dlg.DoModal() != IDOK) return;
+    CString sAddr = dlg.m_addr;
     sAddr.Trim();
-    if (sAddr.IsEmpty())
-    {
-        AppendEvent(_T("请先填写被控端地址（IP 或 IP:端口）。"));
-        if (CWnd* pEdit = GetDlgItem(IDC_MH_EDIT_ADDR)) pEdit->SetFocus();
-        return;
-    }
 
     CString sIp = sAddr;
     int nPort = 9900;
@@ -250,7 +263,7 @@ void CMultiHostCtrlDlg::OnAddHost()
         return;
     }
 
-    int nTotal = GetDlgItemInt(IDC_MH_EDIT_HOSTTOTAL, NULL, FALSE);
+    int nTotal = dlg.m_count;
     if (nTotal <= 0) nTotal = 2000;
 
     int nRow = m_lstHosts.GetItemCount();
@@ -284,6 +297,10 @@ void CMultiHostCtrlDlg::OnAddHost()
         RowCfg(nRow);  // 按当前默认配置冻结该行配置
         RowCfg(nRow).count = nTotal;
         RowCfg(nRow).version = sVer;
+        m_lstHosts.SetItemText(nRow, 13, m_defCfg.prefix);
+        m_lstHosts.SetItemText(nRow, 14, m_defCfg.startIp);
+        CString sSn; sSn.Format(_T("%d"), m_defCfg.startNo);
+        m_lstHosts.SetItemText(nRow, 15, sSn);
         CString sEvtCfg; sEvtCfg.Format(_T("新主机配置：前缀 %s，起始IP %s，版本 %s"),
             (LPCTSTR)m_defCfg.prefix, (LPCTSTR)m_defCfg.startIp, (LPCTSTR)m_defCfg.version);
         AppendEvent(sEvtCfg);
@@ -401,9 +418,9 @@ void CMultiHostCtrlDlg::OnSetScenario()
     m_cboScenario.GetLBText(nSel, sScn);
 
     int nTarget = GetDlgItemInt(IDC_MH_EDIT_TOTAL, NULL, FALSE);
-    int nLogEps = GetDlgItemInt(IDC_MH_EDIT_LOG_EPS, NULL, FALSE);
-    int nCfgQps = GetDlgItemInt(IDC_MH_EDIT_CFG_QPS, NULL, FALSE);
-    int nFileConc = GetDlgItemInt(IDC_MH_EDIT_FILE_CONC, NULL, FALSE);
+    int nLogEps = 100;    // v23: EPS/QPS/并发 inputs removed from console UI
+    int nCfgQps = 10;
+    int nFileConc = 4;
     int nSum = 0, nSent = 0;
     for (int i = 0; i < nRowCount; ++i)
     {
@@ -834,6 +851,10 @@ void CMultiHostCtrlDlg::OnCfgProfile()
         m_lstHosts.SetItemText(nRow, 8, target.version);
         CString sTip; sTip.Format(_T("待下发：%d台/%s"), target.count, (LPCTSTR)target.version);
         m_lstHosts.SetItemText(nRow, 9, sTip);
+        m_lstHosts.SetItemText(nRow, 13, target.prefix);
+        m_lstHosts.SetItemText(nRow, 14, target.startIp);
+        CString sSn; sSn.Format(_T("%d"), target.startNo);
+        m_lstHosts.SetItemText(nRow, 15, sSn);
         if (nRow < (int)m_clients.size() && m_clients[nRow] && m_clients[nRow]->IsConnected())
         {
             SendApplyConfig(nRow);
@@ -948,6 +969,9 @@ void CMultiHostCtrlDlg::LoadHosts()
         c.startNo = _ttoi(a[5]);
         c.version = a[6];
         c.count = _ttoi(a[2]);
+        m_lstHosts.SetItemText(nRow, 13, a[3]);
+        m_lstHosts.SetItemText(nRow, 14, a[4]);
+        m_lstHosts.SetItemText(nRow, 15, a[5]);
 
         while ((int)m_clients.size() <= nRow) m_clients.push_back(NULL);
         ++nRestored;
@@ -986,8 +1010,16 @@ void CMultiHostCtrlDlg::OnLocalRowDblClk()
         s.Format(_T("%d"), m_defCfg.startNo);
         pMain->SetDlgItemText(IDC_EDIT_STARTNUM, s);
     }
-    if (!m_defCfg.startIp.IsEmpty()) pMain->SetDlgItemText(IDC_IPADDRESS_CLIENT, m_defCfg.startIp);
-    pMain->UpdateData(FALSE);
+    if (!m_defCfg.startIp.IsEmpty())
+    {
+        int ia = 0, ib = 0, ic = 0, id = 0;
+        if (_stscanf_s(m_defCfg.startIp, _T("%d.%d.%d.%d"), &ia, &ib, &ic, &id) == 4)
+        {
+            CIPAddressCtrl* pIp = (CIPAddressCtrl*)pMain->GetDlgItem(IDC_IPADDRESS_CLIENT);
+            if (pIp) pIp->SetAddress((BYTE)ia, (BYTE)ib, (BYTE)ic, (BYTE)id);
+        }
+    }
+    pMain->UpdateData(TRUE);   // v23: pull values into members (FALSE would overwrite the controls just set)
     pMain->AppendLogOutput(_T("本机配置已应用到主界面（双击本机行修改）。"));
     AppendEvent(_T("本机配置已保存并应用到主界面。"));
 }
@@ -1085,13 +1117,19 @@ void CMultiHostCtrlDlg::OnRegisterAll()
 
 void CMultiHostCtrlDlg::OnHeartbeatAll()
 {
-    CCtrlMsg msg;
-    msg.m_type = _T("hb_only");
+    // v23: heartbeat carries the row profile like register does
     int nSent = 0;
     for (size_t i = 0; i < m_clients.size(); ++i)
     {
         if (!WantRow((int)i)) continue;
-        if (m_clients[i] && m_clients[i]->IsConnected() && m_clients[i]->Send(msg)) ++nSent;
+        if (!m_clients[i] || !m_clients[i]->IsConnected()) continue;
+        CfgProfile& c = RowCfg((int)i);
+        CCtrlMsg msg;
+        msg.m_type = _T("hb_only");
+        msg.SetInt(_T("count"), c.count);
+        msg.SetInt(_T("hb_ms"), c.hbInterval);
+        msg.SetInt(_T("hb_min"), c.hbMinutes);
+        if (m_clients[i]->Send(msg)) ++nSent;
     }
     CString sEvt;
     sEvt.Format(_T("已发出开始心跳指令，%d 台主机受理"), nSent);

@@ -14521,6 +14521,22 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 	}
 	else if (pMsg->m_type == _T("hb_only"))
 	{
+		// v23: apply controller-sent heartbeat parameters before starting
+		UpdateData(TRUE);
+		CString sH;
+		int nHCount = pMsg->GetInt(_T("count"), 0);
+		if (nHCount > 0)
+		{
+			m_nAgentClients = nHCount;
+			sH.Format(_T("%d"), nHCount);
+			m_comHB_ClientCount.SetWindowText(sH);
+		}
+		int nHbMs = pMsg->GetInt(_T("hb_ms"), 0);
+		if (nHbMs > 0)
+		{
+			sH.Format(_T("%d"), nHbMs);
+			m_comHB_Interval.SetWindowText(sH);
+		}
 		AfxBeginThread(LocalHbProc, this);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("hb"));

@@ -297,6 +297,10 @@
 #define IDC_MH_EDIT_LOG_EPS             60028
 #define IDC_MH_EDIT_CFG_QPS             60029
 #define IDC_MH_EDIT_FILE_CONC           60030
+#define IDD_ADD_HOST                    60130
+#define IDC_AH_ADDR                     60131
+#define IDC_AH_COUNT                    60132
+#define IDC_AH_TIP                      60133
 #define IDD_CFG_PROFILE                 60100
 #define IDC_CFG_SERVER_IP                60101
 #define IDC_CFG_SERVER_PORT              60102
