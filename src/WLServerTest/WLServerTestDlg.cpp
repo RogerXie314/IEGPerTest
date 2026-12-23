@@ -1757,7 +1757,7 @@ void CWLServerTestDlg::PrepareVecClients_UpdateControls()
 
 
 
-		AfxMessageBox(_T("起始IP地址格式不正确"));
+		ToolLog(_T("起始IP地址格式不正确"));
 
 
 
@@ -1782,7 +1782,7 @@ void CWLServerTestDlg::PrepareVecClients_UpdateControls()
 
 
 
-		AfxMessageBox(_T("注册结束，IP地址超出范围"));
+		ToolLog(_T("注册结束，IP地址超出范围"));
 
 
 
@@ -2155,6 +2155,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 			bAgent ? IDC_RADIO_MODE_AGENT : IDC_RADIO_MODE_CTRL);
 	}
 	ApplyRunMode(TRUE);
+	SetTimer(303, 500, NULL);   // 被控模式按钮状态同步（注册/心跳线程可能恢复按钮）
 
 
 
@@ -2354,7 +2355,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 
-		AfxMessageBox(_T("WSAStartup() called failed!"));
+		ToolLog(_T("WSAStartup() called failed!"));
 
 
 
@@ -5281,6 +5282,10 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 {
+	// 本次注册统计基线（远程/手动均按本次结果汇报，避免累计值混淆）
+	int nRegBase = (int)g_nTotalRegistered_ClientCount;
+	int nRegFailThisRun = 0;
+
 
 
 
@@ -5300,7 +5305,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("请输入客户端信息"));
+		ToolLog(_T("请输入客户端信息"));
 
 
 
@@ -5325,7 +5330,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("请输入客户端ID前缀"));
+		ToolLog(_T("请输入客户端ID前缀"));
 
 
 
@@ -5382,7 +5387,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("注册结束无效"));
+		ToolLog(_T("注册结束无效"));
 
 
 
@@ -5422,7 +5427,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("请输入起始IP地址"));
+		ToolLog(_T("请输入起始IP地址"));
 
 
 
@@ -5477,7 +5482,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("起始IP地址格式不正确"));
+		ToolLog(_T("起始IP地址格式不正确"));
 
 
 
@@ -5502,7 +5507,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		AfxMessageBox(_T("注册结束，IP地址超出范围"));
+		ToolLog(_T("注册结束，IP地址超出范围"));
 
 
 
@@ -5526,13 +5531,12 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	if (m_bRemoteInvoke)
 	{
 		CString sEvtReg;
-		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，并发池）"), iNeedToRegClientCount,
+		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，按界面勾选方式）"), iNeedToRegClientCount,
 			(LPCTSTR)m_strEditCtrl_ToRegisterClient_ClientIDPrefix, (LPCTSTR)strFirstClientIPToRegister);
 		AppendLogOutput(sEvtReg);
 	}
 
 	BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
-	if (m_bRemoteInvoke) bRegisterSameTime = TRUE;
 
 
 
@@ -5587,7 +5591,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-                AfxMessageBox(_T("请选择文件路径"));
+                ToolLog(_T("请选择文件路径"));
 
 
 
@@ -5998,22 +6002,28 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-                AfxMessageBox(_T("注册失败"));
+                if (m_bRemoteInvoke)
+                {
+                    ++nRegFailThisRun;
+                    AppendLogOutput(_T("远程注册失败一台，继续下一台。"));
+                    continue;
+                }
+                ToolLog(_T("注册失败"));
 
 
 
 
-                GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
+                if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
 
 
 
 
-                GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
+                if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
 
 
 
 
-                GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
+                if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
 
 
 
@@ -6335,17 +6345,17 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-					  GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);  //????
+					  if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);  //????
 
 
 
 
-					GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
+					if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
 
 
 
 
-			GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
+			if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
 
 
 
@@ -6362,7 +6372,8 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	if (m_bRemoteInvoke)
 	{
 		CString sDoneReg;
-		sDoneReg.Format(_T("注册指令已下发：客户端对象 %d 台，已成功注册 %d 台。"), iNeedToRegClientCount, (int)g_nTotalRegistered_ClientCount);
+		sDoneReg.Format(_T("注册完成：本次成功 %d 台，失败 %d 台（累计 %d 台）。"),
+			(int)g_nTotalRegistered_ClientCount - nRegBase, nRegFailThisRun, (int)g_nTotalRegistered_ClientCount);
 		AppendLogOutput(sDoneReg);
 	}
 }
@@ -6385,7 +6396,7 @@ void CWLServerTestDlg::OnBnClicked_ClientReg_Reset()
 
 
 
-	if (IDOK == AfxMessageBox(_T("确定清空当前所有客户端的日志记录？\n文件日志/消息日志将停止"), MB_OKCANCEL))
+	if (ToolLogConfirm(_T("确定清空当前所有客户端的日志记录？\n文件日志/消息日志将停止")))
 
 
 
@@ -9619,12 +9630,12 @@ unsigned int ThreadFunc_MsgLogSend(PLOG_SENDER_THREAD_ARG pHeapArgs)   //??? ???
 
 
 
-							g_WLServerTestDlg->GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
+							g_WLServerTestDlg->GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(g_WLServerTestDlg->IsAgentModeOn() ? FALSE : TRUE);
 
 
 
 
-				  g_WLServerTestDlg->GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
+				  g_WLServerTestDlg->GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(g_WLServerTestDlg->IsAgentModeOn() ? FALSE : TRUE);
 
 
 
@@ -9704,7 +9715,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-		AfxMessageBox(_T("请输入客户端信息"));
+		ToolLog(_T("请输入客户端信息"));
 
 
 
@@ -9794,7 +9805,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-		AfxMessageBox(_T("已注册客户端不能重复注册"));
+		ToolLog(_T("已注册客户端不能重复注册"));
 
 
 
@@ -10015,7 +10026,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-			AfxMessageBox(_T("Not enough heap memory!"));
+			ToolLog(_T("Not enough heap memory!"));
 
 
 
@@ -10309,17 +10320,17 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-			GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
+			if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->EnableWindow(TRUE);
 
 
 
 
-					  GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
+					  if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
 
 
 
 
-					GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
+					if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
 
 
 
@@ -10358,7 +10369,7 @@ void CWLServerTestDlg::OnBnClickedButton_Lowest_AddTask()
 
 
 
-		AfxMessageBox(_T("请输入客户端信息"));
+		ToolLog(_T("请输入客户端信息"));
 
 
 
@@ -10480,7 +10491,7 @@ void CWLServerTestDlg::OnBnClickedButton_Lowest_AddTask()
 
 
 
-		AfxMessageBox(_T("未注册客户端不能发送日志"));
+		ToolLog(_T("未注册客户端不能发送日志"));
 
 
 
@@ -10620,7 +10631,7 @@ void CWLServerTestDlg::OnBnClickedButton_Lowest_AddTask()
 
 
 
-			AfxMessageBox(_T("请选择文件路径"));
+			ToolLog(_T("请选择文件路径"));
 
 
 
@@ -10875,7 +10886,7 @@ void CWLServerTestDlg::OnBnClickedButton_Lowest_AddTask()
 
 
 
-		AfxMessageBox(_T("请选择日志类型"));
+		ToolLog(_T("请选择日志类型"));
 
 
 
@@ -11193,7 +11204,7 @@ void CWLServerTestDlg::OnBnClickedButton_Lowest_AddTask()
 			
     if (0 == m_iThisTask_SelectedOperationType && (iThisTask_ClientCount > 0 || iOrigPerSecond > 0))
     {
-        AfxMessageBox(_T("No log type selected"));
+        ToolLog(_T("No log type selected"));
         return;
     }
 
@@ -11492,7 +11503,7 @@ if (m_iThisTask_SelectedOperationType & (CLIENT_MSGLOG_BLINE | CLIENT_MSGLOG_UKE
 
 
 
-					AfxMessageBox(_T("pHeapArgsForAllThread_MsgLog  null!"));
+					ToolLog(_T("pHeapArgsForAllThread_MsgLog  null!"));
 
 
 
@@ -11739,7 +11750,7 @@ if (m_iThisTask_SelectedOperationType & (CLIENT_MSGLOG_BLINE | CLIENT_MSGLOG_UKE
 
 
 
-					AfxMessageBox(_T("pHeapArgsForAllThread_FileLog  null!"));
+					ToolLog(_T("pHeapArgsForAllThread_FileLog  null!"));
 
 
 
@@ -11985,12 +11996,12 @@ if (m_iThisTask_SelectedOperationType & (CLIENT_MSGLOG_BLINE | CLIENT_MSGLOG_UKE
 
 
 
-	                  GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
+	                  if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_REG)->EnableWindow(TRUE);
 
 
 
 
-	                GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
+	                if (!m_bAgentModeOn) GetDlgItem(IDC_BUTTON_REG_RESET)->EnableWindow(TRUE);
 
 
 
@@ -12040,7 +12051,7 @@ void CWLServerTestDlg::OnBnClicked_PortsTest()
 
 
 
-		AfxMessageBox(_T("请输入客户端信息"));
+		ToolLog(_T("请输入客户端信息"));
 
 
 
@@ -12090,7 +12101,7 @@ void CWLServerTestDlg::OnBnClicked_PortsTest()
 
 
 
-		AfxMessageBox(strMsg);
+		ToolLog(strMsg);
 
 
 
@@ -12130,7 +12141,7 @@ void CWLServerTestDlg::OnBnClicked_PortsTest()
 
 
 
-		AfxMessageBox(strMsg);
+		ToolLog(strMsg);
 
 
 
@@ -12155,7 +12166,7 @@ void CWLServerTestDlg::OnBnClicked_PortsTest()
 
 
 
-	AfxMessageBox(_T("连接可用！"));
+	ToolLog(_T("连接可用！"));
 
 
 
@@ -12931,14 +12942,14 @@ void CWLServerTestDlg::OnBnClickedHbStart()
 	{
 		if (m_bLinuxHbRunning)
 		{
-			AfxMessageBox(_T("Linux HB already running"));
+			ToolLog(_T("Linux HB already running"));
 			return;
 		}
 		if (g_vecAllClientObjects.empty())
 		{
 			if (!m_bRemoteInvoke)
 			{
-				AfxMessageBox(_T("Please register clients first"));
+				ToolLog(_T("Please register clients first"));
 				return;
 			}
 			AppendLogOutput(_T("开始心跳：尚无已注册客户端，跳过（远程调用不弹框）。"));
@@ -13061,7 +13072,7 @@ void CWLServerTestDlg::OnBnClickedLogAdd()
 		m_dwHttpsSubTypes = dwTypes;
 if (dwTypes == 0)
 	{
-		AfxMessageBox(_T("Please select at least one log category"));
+		ToolLog(_T("Please select at least one log category"));
 		return;
 	}
 
@@ -13088,11 +13099,11 @@ if (dwTypes == 0)
 	if (!bHttpsRun && !bTcpRun)
 	{
 		if (bHttpsLog && !bTcpLog)
-			AfxMessageBox(_T("请填写 HTTPS 客户端数（短连接日志）"));
+			ToolLog(_T("请填写 HTTPS 客户端数（短连接日志）"));
 		else if (!bHttpsLog && bTcpLog)
-			AfxMessageBox(_T("请填写 TCP 客户端数（威胁检测长连接日志）"));
+			ToolLog(_T("请填写 TCP 客户端数（威胁检测长连接日志）"));
 		else
-			AfxMessageBox(_T("请填写至少一个通道的客户端数"));
+			ToolLog(_T("请填写至少一个通道的客户端数"));
 		return;
 	}
 
@@ -13251,12 +13262,12 @@ void CWLServerTestDlg::OnBnClickedWlUpload()
 	m_WLFilePathEdit.GetWindowText(strWLPath);
 	if (strWLPath.IsEmpty())
 	{
-		AfxMessageBox(_T("请选择白名单文件"));
+		ToolLog(_T("请选择白名单文件"));
 		return;
 	}
 	if (!PathFileExists(strWLPath))
 	{
-		AfxMessageBox(_T("请选择文件路径"));
+		ToolLog(_T("请选择文件路径"));
 		return;
 	}
 	// Force-check the hidden IDC_WHITE_LIST so AddTask picks up FILE_LOG_TYPE
@@ -13278,7 +13289,7 @@ void CWLServerTestDlg::OnBnClickedUploadCfg()
 	{
 		if (!m_bRemoteInvoke)
 		{
-			AfxMessageBox(_T("Please register clients first"));
+			ToolLog(_T("Please register clients first"));
 			return;
 		}
 		AppendLogOutput(_T("上传配置：尚无已注册客户端，跳过本次上传（远程调用不弹框）。"));
@@ -13291,7 +13302,7 @@ void CWLServerTestDlg::OnBnClickedUploadCfg()
 	{
 		WriteError(_T("[CFG-UPLOAD] load template failed: %s"), strErrMsg.GetString());
 		DebugTrace("load template failed");
-		AfxMessageBox(strErrMsg.IsEmpty() ? _T("Load config template failed") : strErrMsg);
+		ToolLog(strErrMsg.IsEmpty() ? _T("Load config template failed") : strErrMsg);
 		return;
 	}
 
@@ -13321,7 +13332,7 @@ void CWLServerTestDlg::OnBnClickedUploadCfg()
 	{
 		if (!m_bRemoteInvoke)
 		{
-			AfxMessageBox(_T("No registered clients to upload config"));
+			ToolLog(_T("No registered clients to upload config"));
 			return;
 		}
 		AppendLogOutput(_T("上传配置：无已注册客户端，跳过上传。"));
@@ -13647,7 +13658,7 @@ void CWLServerTestDlg::OnBnClickedWlPreview()
 	m_WLFilePathEdit.GetWindowText(strPath);
 	if (strPath.IsEmpty())
 	{
-		AfxMessageBox(_T("Please select a whitelist file first"));
+		ToolLog(_T("Please select a whitelist file first"));
 		return;
 	}
 	CWhitelistPreviewDlg dlg(strPath, this);
@@ -13675,6 +13686,7 @@ void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent == 100) { SampleStats(); SendStatus(); return; }
 	if (nIDEvent == 103) { LocalSampleStats(); return; }
+	if (nIDEvent == 303) { LockLocalButtons(m_bAgentModeOn); return; }
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
 	if (nIDEvent == 102)
 	{
@@ -13987,7 +13999,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			{
 				CString sMsg;
 				sMsg.Format(_T("被控模式启动失败：控制端口 %d 无法监听（可能已被占用）。"), g_nCtrlPort);
-				AfxMessageBox(sMsg, MB_ICONWARNING);
+				ToolLog(sMsg);
 			}
 			return;
 		}
@@ -14017,7 +14029,7 @@ void CWLServerTestDlg::OnBnClickedOpenCtrl()
 {
 	if (m_bAgentModeOn)
 	{
-		AfxMessageBox(_T("当前为「被控模式」，请先切到「主控模式」再打开主控界面。"), MB_ICONINFORMATION);
+		ToolLog(_T("当前为「被控模式」，请先切到「主控模式」再打开主控界面。"));
 		return;
 	}
 
@@ -14038,7 +14050,7 @@ void CWLServerTestDlg::OnBnClickedOpenCtrl()
 	{
 		delete m_pCtrlDlg;
 		m_pCtrlDlg = NULL;
-		AfxMessageBox(_T("主控界面创建失败。"), MB_ICONWARNING);
+		ToolLog(_T("主控界面创建失败。"));
 		return;
 	}
 	m_pCtrlDlg->ShowWindow(SW_SHOW);
@@ -14113,6 +14125,11 @@ static UINT __stdcall LocalSceneProc(LPVOID p)
 	return 0;
 }
 
+BOOL CWLServerTestDlg::IsAgentModeOn() const
+{
+	return m_bAgentModeOn;
+}
+
 void CWLServerTestDlg::StartLocalRegister()
 {
 	AfxBeginThread(LocalRegProc, this);
@@ -14128,12 +14145,13 @@ void CWLServerTestDlg::RunLocalRegister()
 	m_bRemoteInvoke = TRUE;
 	OnBnClicked_RegisterClients();
 	m_bRemoteInvoke = FALSE;
+	if (m_bAgentModeOn) SendStatus();   // 注册结束立即回传状态（已注册台数等）
 }
 
 void CWLServerTestDlg::RunLocalHeartbeat()
 {
 	m_bRemoteInvoke = TRUE;
-	GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->SendMessage(BM_CLICK);
+	OnBnClickedButtonHeartbeat_AddTask();
 	m_bRemoteInvoke = FALSE;
 }
 
@@ -14228,11 +14246,24 @@ void CWLServerTestDlg::SendStatus()
 	msg.SetInt(_T("cfg_fail"),  (int)g_nCfgUploadFail64);
 	msg.SetInt(_T("log_sent"), (int)m_lMsgLogSuccessCount);
 	msg.SetInt(_T("file_sent"),(int)m_lFileLog_WL_SuccessCount);
+	CString sAgentPlat; m_ServerIPAddress.GetWindowText(sAgentPlat);
+	msg.Set(_T("plat"), sAgentPlat);
+	msg.Set(_T("task"), m_sAgentTaskState.IsEmpty() ? CString(_T("待命")) : m_sAgentTaskState);
 	m_pAgentServer->SendAll(msg);
+}
+
+void CWLServerTestDlg::LockLocalButtons(BOOL bLock)
+{
+	static const UINT kLockBtns[] = { IDC_BUTTON_REG_REG, IDC_BUTTON_REG_RESET,
+		IDC_BUTTON_UPLOAD_CFG, IDC_BUTTON_LOG_ADD, IDC_BUTTON_LOG_STOP,
+		IDC_BUTTON_WL_STOP2, IDC_BUTTON_WL_UPLOAD, IDC_BUTTON_HEARTBEAT_AddTask };
+	for (int k = 0; k < (int)(sizeof(kLockBtns) / sizeof(kLockBtns[0])); ++k)
+		if (CWnd* pBtn = GetDlgItem(kLockBtns[k])) pBtn->EnableWindow(bLock ? FALSE : TRUE);
 }
 
 void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 {
+	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
 	s.Format(_T("WLServerTest V6.9.3  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
@@ -14331,8 +14362,7 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		::InterlockedExchange((LONG*)&m_bLocalSceneOn, 0);
 		KillTimer(101);
 		g_bStopLogTask = TRUE;
-		if (CWnd* pStopBtn = GetDlgItem(IDC_BUTTON_LOG_STOP))
-			pStopBtn->PostMessage(BM_CLICK);
+		OnBnClickedLogStop();
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("stop"));
 		AppendLogOutput(_T("已按主控指令停止：场景/对时/日志任务已停。"));
@@ -14582,4 +14612,25 @@ LRESULT CWLServerTestDlg::OnAgentStartRemote(WPARAM wParam, LPARAM)
 	int nClients = (int)wParam;
 	StartSceneCore(nClients, 0);
 	return 0;
+}
+
+
+// ===================================================
+// v20: unified log output (replaces all message boxes)
+// ===================================================
+void ToolLog(LPCTSTR szMsg)
+{
+	if (szMsg == NULL) return;
+	if (g_WLServerTestDlg != NULL && ::IsWindow(g_WLServerTestDlg->GetSafeHwnd()))
+		g_WLServerTestDlg->AppendLogOutput(szMsg);
+	else
+		::OutputDebugString(szMsg);
+}
+
+BOOL ToolLogConfirm(LPCTSTR szMsg)
+{
+	CString strMsg;
+	strMsg.Format(_T("%s [已直接执行，不再弹窗确认]"), szMsg == NULL ? _T("") : szMsg);
+	ToolLog(strMsg);
+	return TRUE;
 }

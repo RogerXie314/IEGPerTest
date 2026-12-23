@@ -121,13 +121,13 @@ void CVersionManagementDlg::OnBnClickedAdd()
     strNew.Trim();
     if (strNew.IsEmpty())
     {
-        AfxMessageBox(_T("请输入版本号"));
+        ToolLog(_T("请输入版本号"));
         return;
     }
     // 防止重复
     if (m_listVersions.FindStringExact(-1, strNew) != LB_ERR)
     {
-        AfxMessageBox(_T("该版本已存在"));
+        ToolLog(_T("该版本已存在"));
         return;
     }
     m_listVersions.AddString(strNew);
@@ -147,7 +147,7 @@ void CVersionManagementDlg::OnBnClickedDelete()
     int nSel = m_listVersions.GetCurSel();
     if (nSel == LB_ERR)
     {
-        AfxMessageBox(_T("请先选择要删除的版本"));
+        ToolLog(_T("请先选择要删除的版本"));
         return;
     }
     // v17: confirm before delete (matches C# VersionManagementViewModel)
@@ -155,7 +155,7 @@ void CVersionManagementDlg::OnBnClickedDelete()
     m_listVersions.GetText(nSel, strItem);
     CString strMsg;
     strMsg.Format(_T("确定要删除版本 \"%s\" 吗？"), (LPCTSTR)strItem);
-    if (AfxMessageBox(strMsg, MB_YESNO | MB_ICONQUESTION) != IDYES)
+    if (!ToolLogConfirm(strMsg))
         return;
     m_listVersions.DeleteString(nSel);
     int nCount = m_listVersions.GetCount();
@@ -173,7 +173,7 @@ void CVersionManagementDlg::OnBnClickedDelete()
 
 void CVersionManagementDlg::OnBnClickedReset()
 {
-    if (AfxMessageBox(_T("确定要恢复默认版本列表吗？"), MB_YESNO | MB_ICONQUESTION) != IDYES)
+    if (!ToolLogConfirm(_T("确定要恢复默认版本列表吗？")))
         return;
     m_listVersions.ResetContent();
     CString strDefault = m_bLinux ? s_szDefaultLinux : s_szDefaultWin;
@@ -190,7 +190,7 @@ void CVersionManagementDlg::OnBnClickedReset()
         CProfileConfig::GetProfileConfigInstance()->WriteWindowsVersionList_ToIni(strList);
     else
         CProfileConfig::GetProfileConfigInstance()->WriteLinuxVersionList_ToIni(strList);
-    AfxMessageBox(_T("已恢复默认版本列表"));
+    ToolLog(_T("已恢复默认版本列表"));
 }
 
 void CVersionManagementDlg::OnBnClickedSave()
@@ -200,5 +200,5 @@ void CVersionManagementDlg::OnBnClickedSave()
         CProfileConfig::GetProfileConfigInstance()->WriteWindowsVersionList_ToIni(strList);
     else
         CProfileConfig::GetProfileConfigInstance()->WriteLinuxVersionList_ToIni(strList);
-    AfxMessageBox(_T("版本列表已保存"));
+    ToolLog(_T("版本列表已保存"));
 }
