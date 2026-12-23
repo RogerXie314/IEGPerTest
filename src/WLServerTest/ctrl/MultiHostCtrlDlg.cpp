@@ -1021,7 +1021,17 @@ void CMultiHostCtrlDlg::OnLocalRowDblClk()
             if (pIp) pIp->SetAddress((BYTE)ia, (BYTE)ib, (BYTE)ic, (BYTE)id);
         }
     }
-    pMain->UpdateData(TRUE);   // v23: pull values into members (FALSE would overwrite the controls just set)
+    // v25: read back, mirror into the local row, and warn if the write did not stick
+    CString sChk;
+    if (CWnd* pIp = pMain->GetDlgItem(IDC_IPADDRESS_CLIENT)) pIp->GetWindowText(sChk);
+    if (!m_defCfg.startIp.IsEmpty() && sChk != m_defCfg.startIp)
+        AppendEvent(_T("注意：起始IP 写回主界面未生效，注册仍会使用旧值。"));
+    m_lstHosts.SetItemText(0, 13, m_defCfg.prefix);
+    m_lstHosts.SetItemText(0, 14, m_defCfg.startIp);
+    {
+        CString sSn; sSn.Format(_T("%d"), m_defCfg.startNo);
+        m_lstHosts.SetItemText(0, 15, sSn);
+    }
     pMain->AppendLogOutput(_T("本机配置已应用到主界面（双击本机行修改）。"));
     AppendEvent(_T("本机配置已保存并应用到主界面。"));
 }

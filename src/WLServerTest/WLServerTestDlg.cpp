@@ -2157,6 +2157,9 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_bLocalSceneOn = FALSE;
 	m_nLocalPendingCount = 0;
 	m_bAgentRunning  = 0;
+	m_bAgentRegRunning = FALSE;
+	m_bAgentHbRunning  = FALSE;
+	m_bAgentLogRunning = FALSE;
 	m_bAgentModeOn   = FALSE;
 	m_nLogEps        = 0;
 	m_nCfgQps        = 0;

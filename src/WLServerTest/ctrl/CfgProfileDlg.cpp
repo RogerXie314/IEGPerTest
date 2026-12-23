@@ -28,11 +28,6 @@ void CCfgProfileDlg::DoDataExchange(CDataExchange* pDX)
     DDX_Text (pDX, IDC_CFG_LOG_IP,      m_logIp);
     DDX_Text (pDX, IDC_CFG_LOG_PORT,    m_logPort);
     DDX_Check(pDX, IDC_CFG_USE_LOG,     m_useLog);
-    DDX_Text (pDX, IDC_CFG_PREFIX,      m_prefix);
-    DDX_Text (pDX, IDC_CFG_START_NO,    m_startNo);
-    DDX_Text (pDX, IDC_CFG_START_IP,    m_startIp);
-    DDX_Text (pDX, IDC_CFG_COUNT,       m_count);
-    DDX_Check(pDX, IDC_CFG_SAME_TIME,   m_same);
     DDX_Text (pDX, IDC_CFG_HB_MS,       m_hbInterval);
     DDX_Text (pDX, IDC_CFG_HB_MIN,      m_hbMinutes);
     DDX_Text (pDX, IDC_CFG_VERSION,     m_version);
