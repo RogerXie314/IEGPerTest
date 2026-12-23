@@ -2020,7 +2020,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 
 	if ( objTmp->pdoPost == NULL )
 	{
-		AfxMessageBox(_T("Function pointer null!"));
+		ToolLog(_T("Function pointer null!"));
 	} 
 
 	bRet = objTmp->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
@@ -2460,7 +2460,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 
 	if ( objTmp->pdoPost == NULL )
 	{
-		AfxMessageBox(_T("Function pointer null!"));
+		ToolLog(_T("Function pointer null!"));
 	} 
 
 	bRet = objTmp->pdoPost(URL_DataGuard_WarningLog, (LPSTR)sJson.c_str(), &pResult);
@@ -2546,7 +2546,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 
 	if ( objTmp->pdoPost == NULL )
 	{
-		AfxMessageBox(_T("Function pointer null!"));
+		ToolLog(_T("Function pointer null!"));
 	} 
 
 	bRet = objTmp->pdoPost(URL_SysProtect_WarningLog, (LPSTR)sJson.c_str(), &pResult);
@@ -2621,7 +2621,7 @@ BOOL CSendInfoToServer::SendClientBackupLogToServer(LPTSTR lpComputerID)
 
 	if ( objTmp->pdoPost == NULL )
 	{
-		AfxMessageBox(_T("Function pointer null!"));
+		ToolLog(_T("Function pointer null!"));
 	} 
 
 	bRet = objTmp->pdoPost(URL_Backup_WarningLog, (LPSTR)sJson.c_str(), &pResult);
@@ -2700,7 +2700,7 @@ BOOL CSendInfoToServer::SendClientVirusLogToServer(LPTSTR lpComputerID)
 
 	if ( objTmp->pdoPost == NULL )
 	{
-		AfxMessageBox(_T("Function pointer null!"));
+		ToolLog(_T("Function pointer null!"));
 	} 
 
 	bRet = objTmp->pdoPost(URL_Virus_WarningLog, (LPSTR)sJson.c_str(), &pResult);

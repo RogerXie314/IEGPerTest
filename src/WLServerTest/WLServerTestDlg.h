@@ -3,6 +3,9 @@
 //
 
 #pragma once
+#include "ctrl/TokenBucket.h"
+
+#define WM_AGENT_START_REMOTE (WM_USER + 613)
 #include "afxwin.h"
 #include "afxcmn.h"
 #include "../common/UI/CGridListCtrlEx/CGridListCtrlEx.h"
@@ -11,7 +14,10 @@
 #include <string>
 
 // CWLServerTestDlg ?????
+class CMultiHostCtrlDlg;
+
 class  CWLServerTestDlg;
+class CControlServer;
 extern CWLServerTestDlg* g_WLServerTestDlg;
 class CSendInfoToServer;
 
@@ -401,5 +407,56 @@ public:
     afx_msg void OnBnClickedWlFileChooseButton();
 	afx_msg void OnBnClickedUnselectAll();
 	afx_msg void OnBnClickedDebug();
+
+	// --- M2 被控端 ---
+	CControlServer* m_pAgentServer;
+	CString         m_sAgentScenario;
+	int             m_nAgentClients;
+int             m_nAgentHbMinutes;   // 下发的心跳时长(min)，起压时使用
+BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
+	BOOL            m_bAgentRegRunning;   // v24: one register task at a time
+	BOOL            m_bAgentHbRunning;    // v24: one heartbeat task at a time
+	BOOL            m_bAgentLogRunning;   // v24: one log task at a time
+	volatile LONG   m_bAgentRunning;
+	ULONGLONG       m_ullAgentT0;
+	CString         m_sAgentLogDir;
+	CString         m_sAgentHost;
+	CString m_sAgentTaskState;   // 当前任务状态（横幅同源，随状态上报）
+	BOOL            m_bRemoteInvoke;   // 远程调用时跳过输入校验弹框
+	afx_msg void OnModeSelect();
+	afx_msg void OnBnClickedOpenCtrl();
+	void ApplyRunMode(BOOL bInit);
+	BOOL m_bAgentModeOn;
+	CTokenBucket m_logBucket;   // 日志发送限速
+	int m_nLogEps;
+	int m_nCfgQps;
+	int m_nFileConc;
+	CMultiHostCtrlDlg* m_pCtrlDlg;   // 非模态主控界面
+int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
+	BOOL StartSceneCore(int nClients, int nIntervalMs);
+	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);
+	void SampleStats();
+	void OnAgentArmed();
+	static ULONGLONG NowEpochMs();
+	void AgentBanner(LPCTSTR pszState);
+	void SendStatus();
+public:
+	CString GetSelectedClientVersion();   // 供主控控制台读取当前版本
+int  GetLocalClientCount();               // 本机台数（主界面注册数量框）
+BOOL StartLocalScene(int nClients);       // 进程内本机起压
+void StopLocalScene();
+	void LocalSampleStats();   // 本机台账采样（定时器 103）                    // 进程内本机停止
+void ScheduleLocalScene(int nClients);    // 本机行：5 秒后进程内起压（定时器 102）
+void ApplyLocalServerInfo(LPCTSTR pszIp, int nPort);   // 本机起压前补齐服务器信息
+void StartLocalRegister();
+	BOOL IsAgentModeOn() const;   // 供类外回调判断被控模式（按钮置灰恢复）
+	void LockLocalButtons(BOOL bLock);   // 被控模式本地按钮置灰/恢复    // 本机进程内只注册
+void StartLocalHeartbeat();   // 本机进程内只心跳
+void RunLocalRegister();      // 工作线程：只注册
+void RunLocalHeartbeat();     // 工作线程：只心跳
+void RunLocalScene(int nClients);   // 工作线程：起压（注册+心跳）
+void StartLocalLogTask();             // 本机进程内：日志任务（后台线程）
+void RunLocalLogTask();               // 工作线程：日志任务
+	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
 };

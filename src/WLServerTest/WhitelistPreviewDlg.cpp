@@ -88,7 +88,7 @@ void CWhitelistPreviewDlg::LoadWlFile()
     std::ifstream ifs(CT2A(m_strFilePath, CP_ACP), std::ios::binary);
     if (!ifs.is_open())
     {
-        AfxMessageBox(_T("无法打开文件"));
+        ToolLog(_T("无法打开文件"));
         return;
     }
     std::vector<BYTE> buf((std::istreambuf_iterator<char>(ifs)),
@@ -97,7 +97,7 @@ void CWhitelistPreviewDlg::LoadWlFile()
 
     if (buf.size() < 2)
     {
-        AfxMessageBox(_T("文件过小，无法解析"));
+        ToolLog(_T("文件过小，无法解析"));
         return;
     }
 

@@ -1,6 +1,6 @@
 # WLServerTest 项目状态文档
 
-> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-12-04（**源码目录已从 `external/IEG_Code/code/` 迁出至 `src/`**，编译依赖随迁，`external/` 老树可整体删除；主线仍为 V6.9.2，tag `v6.9.2`）。
+> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-12-23（V6.10.0 发布）（**源码目录已从 `external/IEG_Code/code/` 迁出至 `src/`**，编译依赖随迁，`external/` 老树可整体删除；主线仍为 V6.9.2，tag `v6.9.2`）。
 
 ---
 
@@ -10,7 +10,7 @@ WLServerTest 是一款 C++ MFC 桌面工具，用于模拟 IEG 终端安全管�
 
 - **仓库**：`https://github.com/RogerXie314/IEGPerTest.git`
 - **当前分支**：主线 `main`（= `fcfee3b`，由 `refactor/scale-2000-per-host` 快进转正；原改造分支保留，工作可继续在其上进行）
-- **当前版本**：`V6.9.2`（= V6.9.0 规模化改造 + V6.9.1 GBK 中文乱码修复与编码守卫 + V6.9.2 主对话框 UI 布局调整与残留控件引用清理）
+- **当前版本**：`V6.10.0`（= V6.9.0 规模化改造 + V6.9.1 GBK 中文乱码修复与编码守卫 + V6.9.2 主对话框 UI 布局调整与残留控件引用清理）
 - **最新 Tag**：`v6.9.2`（旧基线见 `v6.8.1`）
 - **实机状态**：**2000 台模拟上线 + 1000 台×1 条威胁检测（2000 EPS）连续 6 小时稳定运行**（用户用 V6.9.0 验证，2026-11-17）——注册上线与威胁日志路径已实测通过；配置上传路径另有已知失败、24h soak 与平台入库比对待办。
 - **本分支专项文档**：[`docs/改造-单机2000台规模化实施说明.md`](docs/改造-单机2000台规模化实施说明.md)
@@ -116,6 +116,28 @@ python pack_fix5.py
   2. 任何编辑 **必须**走字节级 GBK 写入（见上方规则）；禁止用默认 UTF-8 的文本编辑器/API 直接保存 `.cpp/.h/.rc`。
   3. 新增中文字符串若担心工具链，优先用 GBK 字节写入，或像 JSON 里那样用 `\xNN` 字节转义（与源文件编码无关）。
   4. 提交前自检：`python tools/check_source_encoding.py` 必须输出 `[OK]`。
+
+#### 6.1.2 版本号同步（强制）
+
+改版本号时**必须四处一次改齐**，禁止只改文件名或只改其中一部分：
+
+1. **界面显示的版本号**：`WLServerTest.rc` 的 `CAPTION "WLServerTest Vx.y.z"`（主窗口标题）；代码里硬编码的版本串也要一并改（`AgentBanner()` 被控横幅、`ApplyRunMode()` 恢复标题、任何关于框）。
+2. **文件（资源）版本号**：`WLServerTest.rc` 的 `FILEVERSION x,y,z,0` 与 `PRODUCTVERSION x,y,z,0`。
+3. **VERSIONINFO 字符串**：`VALUE "FileVersion", "x, y, z, 0"` 与 `VALUE "ProductVersion", "x, y, z, 0"`。
+4. **交付物名称**：`artifacts/WLServerTest_Vx.y.z.../` 目录名、同名 zip、README 标题里的版本。
+
+**校验（强制，发版前必跑）**：
+
+```bash
+python tools/check_version_sync.py 6.9.3
+```
+
+- 扫描 `src/WLServerTest` 下 `.cpp/.h/.rc/.bat` 全部 `Vx.y.z` 与 `x, y, z, 0`，与期望版本不一致即报错；
+- 读取 `x64/Release/WLServerTest.exe` 的 `FileVersion` 与期望比对；
+- 检查 exe 内 UTF-16LE 版本串：新版本必须命中，旧版本必须为 0；
+- 只有输出 `[OK]` 才允许打包发版。
+
+**事故记录**：2026-12-18 发布 `WLServerTest_V6.9.3-万点双模式` 时只改了目录名与 zip 名，rc 的 `CAPTION` 与 `FILEVERSION` 仍停留在 V6.9.2，界面上看不出任何版本变化，由用户当场指出。此后按本节执行。
 
 ### 6.2 Python 辅助脚本
 - 代码正文使用 ASCII 半角标点
@@ -252,3 +274,5 @@ python pack_fix5.py
 - `2026-11-17` | 账号: 当前会话 | **实机压测结果回填（用户实测，V6.9.0）**：用户以 **2000 台模拟上线 + 1000 台×1 条威胁检测、合计 2000 EPS，连续运行 6 小时稳定**（无掉线/无异常）。结论：规模化改造的**注册上线路径**（R1 动态 socket 表 / R5 注册 32 并发 / R3 优先级）与**威胁日志路径**（R2a 心跳 20 终端/线程 / R3 日志心跳同级优先级 / R6 重连 socket 发布）在 2000 台 / 2000 EPS 下**已实测通过**；评估报告 §6.4 此前"高风险外推、需实测证伪"的判定，**就这两条路径已被实测证伪**（外推成立）。**如实记录验证边界、不得扩大解释**：① 实测版本为 V6.9.0，V6.9.1/V6.9.2 未改规模化核心逻辑但未单独再跑 6h；② **配置上传路径未纳入本次实测**——V6.9.1 曾在 2000 主机 / 2000 EPS / 5h 下最终失败约 48.75%（`1025/975/1025`），仍是已知短板，需按前述方向（线程池化 + 队列扩容 + 分模块部分成功 + 去重）修复后复测；③ 未做 24h soak、未做平台侧 Flume 入库比对，"稳定"仅为工具侧运行观察；④ 白名单上传、HTTPS 策略拉取等路径未在该规模验证；⑤ per-socket 发送锁未加，2000 EPS 下未观察到碰撞但竞态风险仍在。同步更新：README 开头状态、实施说明 §3/§3.1/§4/§5、PROJECT_STATUS 头部与第 1 节。影响文件：`README.md`、`PROJECT_STATUS.md`、`docs/改造-单机2000台规模化实施说明.md`。**用户指示不打新 tag**（沿用 `v6.9.2`）。
 - `2026-12-04` | 账号: 当前会话 | **目录结构迁移：源码从 `external/IEG_Code/code/` 迁出至 `src/`（未改任何源码逻辑、未变更版本号）**。背景：`external/IEG_Code/code/` 是约 100 模块的老 IEG 代码树，仅 `WLServerTest/` 被仓库跟踪，其余依赖目录只存在于本地磁盘；为让用户可安全删除老树，将编译依赖闭包整体随迁。迁移方式（保持 `../` 相对布局，**vcxproj 与源码零改动**）：① `git mv external/IEG_Code/code/WLServerTest src/WLServerTest`（64 个跟踪文件保留历史）；② `mv common/ WLNetComm/ include/` → `src/`；③ 精选拷贝（仅本地不入库）：`lib/Release/x64/` 8 个 .lib、`lib/x64/zlibstat.lib` + `lib/x64/boost/libboost_regex-vc142-mt-s-x64-1_72.lib`、`bin/Release/x64/` WLNetComm.dll + RawPacketEngine.dll、散头文件 `WLCData/{WLSecModLogProcess,wlthread}.h`、`WLCConfig/WLOSUserManage.h`、`WLBaseModule/WLMetaData.h`、`WLCUDisk/PeripheralDevice/{xUSBRule,DevInfo,LinuxOs,WindowsOs}.h`、`WLLoginUI/crypto/sha1.h`、`WLScan/VirusLevelHelper.h`。脚本同步更新：`build_verify.bat`（cd 路径 + 守卫相对路径）、`pack_fix5.py`、`scripts/build_wlservertest.ps1`（5 处）、`tools/check_source_encoding.py`、`tools/verify_scale_build.py`、`.gitignore`（external 白名单段重写为 `src/*` + `!src/WLServerTest/` 段）。验证：编码守卫 27 文件 [OK]；`build_wlservertest.ps1` Release|x64 编译链接通过（exe 版本 6,9,2,0）；`verify_scale_build.py` 16/16 通过；`pack_fix5.py` 重出 32 文件 zip。**验证边界**：仅验证 Release|x64（构建脚本所用配置）；Debug / Win32 / 64bitST 配置引用的 `lib/Debug`、`bin/Release`（32 位）等未随迁，如需这些配置需再补。影响文件：`src/` 整体（git mv）、`.gitignore`、`pack_fix5.py`、`scripts/build_wlservertest.ps1`、`tools/check_source_encoding.py`、`tools/verify_scale_build.py`、`src/WLServerTest/build_verify.bat`（未跟踪文件）、`README.md`、`PROJECT_STATUS.md`。`external/` 剩余老树自此不再被构建引用，可整体删除。
 - `2026-12-04` | 账号: 当前会话 | **清理老树最后 1 个 git 跟踪文件**：`external/IEG_Code/code/bin/Release/x64/WLNetComm.dll`（历史遗留、唯一位于 WLServerTest 之外的跟踪文件）执行 `git rm`；dll 已有本地副本 `src/bin/Release/x64/WLNetComm.dll`（与其他二进制依赖一致，不入库）。此后 git 跟踪的 `external/` 路径为 0，删除 `external/` 目录不会产生任何 git 变更。提交 `6876f3b`，`main` 与 `refactor/scale-2000-per-host` 同步快进，**均未推送远程**（待用户确认后 `git push origin main refactor/scale-2000-per-host`）。影响文件：仅 git 跟踪列表。
+
+- `2026-12-23` | �˺�: ��ǰ�Ự | **���� V6.10.0**����֧ feature/wan-10000-multihost������ ȫ�� 55 ��������Ϊ��־�������ToolLog/ToolLogConfirm�����޸���־�ؼ� ES_READONLY �� ReplaceSel ��Ĭ���֣��� ע����·�����·� count/prefix/start_no/start_ip��Զ�̷�֧�� UpdateData(TRUE) ���ָ�Զ��У�飬ͳ�Ƹġ�����/�ۼơ����������㣻�� ����ͬ�������·�̨������/ʱ������ ע��/����/��־����/��ѹ����ָ���ݵȣ��ظ�ָ��ֻ��ִ already=1�����������񣻢� �޸��������б�־δ��ʼ�������״��·����С��������С���ʵ��ע�� 0/ʧ�� 0���� ���������ĵ������롢�Ƴ�����̨�������ص�ַ/̨���������б��־û���[CtrlHosts]�����б�����ǰ׺/��ʼIP/��ʼ��š�������˫��д�벢�ض�У�飻�� ����ģʽ�ûҲ��롸ֹͣ���񡹣��� 9 ���LogTask ������λ��ɾ�� EPS/QPS/��������򡢡�ѹ�����á�������������ͬ�������Ƴ���ע���飻�� DebugTrace ��� exe Ŀ¼ logs/������/debug.log����־���ܺϲ�Ϊ merged_debug.log���汾���Ĵ�ͬ���� V6.10.0��rc 5 �� + ������洮 2 ������check_version_sync.py 6.10.0 [OK]��exe FileVersion 6.10.0.0������ artifacts/WLServerTest_V6.10.0-���˫ģʽ.zip��34 �ļ���3,312,888 �ֽڣ������� OK������ʵ�����飺�״�ע��/�������������ظ��������������stop �����������������ʼ IP ��Ч��WLC_A2 ǰ׺��ʾ����־ԭ�ġ�

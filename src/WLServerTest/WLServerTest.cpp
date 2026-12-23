@@ -5,6 +5,9 @@
 #include "stdafx.h"
 #include "WLServerTest.h"
 #include "WLServerTestDlg.h"
+#include "ctrl/CtrlProtocol.h"
+#include "ctrl/ControlServer.h"
+#include "ctrl/MultiHostCtrlDlg.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -58,6 +61,26 @@ BOOL CWLServerTestApp::InitInstance()
 	// 例如修改为公司或组织名
 	SetRegistryKey(_T("应用程序向导生成的本地应用程序"));
 
+	// M1：角色与端口解析；不带参数时与 V6.9.2 行为完全一致
+	g_eAppRole  = ROLE_STANDALONE;
+	g_nCtrlPort = CTRL_DEFAULT_PORT;
+	for (int i = 1; i < __argc; ++i)
+	{
+		CString sArg = __targv[i];
+		if (sArg.CompareNoCase(_T("/role=ctrl")) == 0)          g_eAppRole = ROLE_CTRL;
+		else if (sArg.CompareNoCase(_T("/role=agent")) == 0)    g_eAppRole = ROLE_AGENT;
+		else if (sArg.Left(6).CompareNoCase(_T("/port=")) == 0) g_nCtrlPort = _ttoi(sArg.Mid(6));
+	}
+
+
+	if (g_eAppRole == ROLE_CTRL)
+	{
+		CMultiHostCtrlDlg dlgCtrl;
+		m_pMainWnd = &dlgCtrl;
+		dlgCtrl.DoModal();
+		return FALSE;
+	}
+
 	CWLServerTestDlg dlg;
 	m_pMainWnd = &dlg;
 	INT_PTR nResponse = dlg.DoModal();
@@ -71,6 +94,7 @@ BOOL CWLServerTestApp::InitInstance()
 		// TODO: 在此放置处理何时用
 		//  “取消”来关闭对话框的代码
 	}
+
 
 	// 由于对话框已关闭，所以将返回 FALSE 以便退出应用程序，
 	//  而不是启动应用程序的消息泵。

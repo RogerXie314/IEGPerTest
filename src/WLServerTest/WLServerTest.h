@@ -31,3 +31,9 @@ public:
 };
 
 extern CWLServerTestApp theApp;
+
+// ===================================================
+// v20: unified log output, no modal message boxes
+// ===================================================
+void ToolLog(LPCTSTR szMsg);
+BOOL ToolLogConfirm(LPCTSTR szMsg);
