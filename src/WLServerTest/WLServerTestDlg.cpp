@@ -1357,6 +1357,7 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 static UINT __stdcall LocalRegProc(LPVOID);
 static UINT __stdcall LocalHbProc(LPVOID);
 static UINT __stdcall LocalSceneProc(LPVOID);
+static UINT __stdcall LocalLogProc(LPVOID);
 
 BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
 	ON_BN_CLICKED(IDC_RADIO_MODE_CTRL, &CWLServerTestDlg::OnModeSelect)
@@ -5521,7 +5522,17 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
+		// 远程/本机起压统一走并发池：客户端对象立即入库、不弹模态框、不阻塞界面
+	if (m_bRemoteInvoke)
+	{
+		CString sEvtReg;
+		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，并发池）"), iNeedToRegClientCount,
+			(LPCTSTR)m_strEditCtrl_ToRegisterClient_ClientIDPrefix, (LPCTSTR)strFirstClientIPToRegister);
+		AppendLogOutput(sEvtReg);
+	}
+
+	BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
+	if (m_bRemoteInvoke) bRegisterSameTime = TRUE;
 
 
 
@@ -6348,6 +6359,12 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
+	if (m_bRemoteInvoke)
+	{
+		CString sDoneReg;
+		sDoneReg.Format(_T("注册指令已下发：客户端对象 %d 台，已成功注册 %d 台。"), iNeedToRegClientCount, (int)g_nTotalRegistered_ClientCount);
+		AppendLogOutput(sDoneReg);
+	}
 }
 
 
@@ -12919,7 +12936,12 @@ void CWLServerTestDlg::OnBnClickedHbStart()
 		}
 		if (g_vecAllClientObjects.empty())
 		{
-			AfxMessageBox(_T("Please register clients first"));
+			if (!m_bRemoteInvoke)
+			{
+				AfxMessageBox(_T("Please register clients first"));
+				return;
+			}
+			AppendLogOutput(_T("开始心跳：尚无已注册客户端，跳过（远程调用不弹框）。"));
 			return;
 		}
 		// ???????? interval?????????
@@ -12969,6 +12991,38 @@ void CWLServerTestDlg::OnBnClickedHbStop()
 void CWLServerTestDlg::OnBnClickedLogAdd()
 {
 	g_bStopLogTask = TRUE;  Sleep(300);  g_bStopLogTask = FALSE;
+	if (m_bRemoteInvoke)
+	{
+		// 远程下发：至少勾选一个日志分类、至少一个通道，避免被控端弹框
+		BOOL bAnyCat = FALSE;
+		for (CWnd* pW = GetWindow(GW_CHILD); pW; pW = pW->GetWindow(GW_HWNDNEXT))
+		{
+			TCHAR szCls[32] = { 0 };
+			::GetClassName(pW->GetSafeHwnd(), szCls, 32);
+			if (_tcsicmp(szCls, _T("Button")) != 0) continue;
+			LONG lStyle = ::GetWindowLong(pW->GetSafeHwnd(), GWL_STYLE);
+			int nType = lStyle & BS_TYPEMASK;
+			if (nType != BS_AUTOCHECKBOX && nType != BS_CHECKBOX) continue;
+			if (::SendMessage(pW->GetSafeHwnd(), BM_GETCHECK, 0, 0) == BST_CHECKED) bAnyCat = TRUE;
+		}
+		if (!bAnyCat)
+		{
+			for (CWnd* pW = GetWindow(GW_CHILD); pW; pW = pW->GetWindow(GW_HWNDNEXT))
+			{
+				TCHAR szCls[32] = { 0 };
+				::GetClassName(pW->GetSafeHwnd(), szCls, 32);
+				if (_tcsicmp(szCls, _T("Button")) != 0) continue;
+				LONG lStyle = ::GetWindowLong(pW->GetSafeHwnd(), GWL_STYLE);
+				int nType = lStyle & BS_TYPEMASK;
+				if (nType == BS_AUTOCHECKBOX || nType == BS_CHECKBOX)
+					::SendMessage(pW->GetSafeHwnd(), BM_SETCHECK, BST_CHECKED, 0);
+			}
+		}
+		CString sHttps; m_editHttpsCount.GetWindowText(sHttps);
+		if (_ttoi(sHttps) <= 0) m_editHttpsCount.SetWindowText(_T("1"));
+		CString sTcp; m_editTcpCount.GetWindowText(sTcp);
+		if (_ttoi(sTcp) <= 0) m_editTcpCount.SetWindowText(_T("1"));
+	}
 	DWORD dwTypes = 0;
 	if (m_catClientOps.GetCheck())       dwTypes |= 0x00000001;
 	if (m_catOs.GetCheck())              dwTypes |= 0x00000002;
@@ -13222,7 +13276,12 @@ void CWLServerTestDlg::OnBnClickedUploadCfg()
 	DebugTrace("checking empty clients");
 	if (g_vecAllClientObjects.empty())
 	{
-		AfxMessageBox(_T("Please register clients first"));
+		if (!m_bRemoteInvoke)
+		{
+			AfxMessageBox(_T("Please register clients first"));
+			return;
+		}
+		AppendLogOutput(_T("上传配置：尚无已注册客户端，跳过本次上传（远程调用不弹框）。"));
 		return;
 	}
 
@@ -13260,7 +13319,12 @@ void CWLServerTestDlg::OnBnClickedUploadCfg()
 	DebugTrace("no registered targets");
 	if (vecTargets.empty())
 	{
-		AfxMessageBox(_T("No registered clients to upload config"));
+		if (!m_bRemoteInvoke)
+		{
+			AfxMessageBox(_T("No registered clients to upload config"));
+			return;
+		}
+		AppendLogOutput(_T("上传配置：无已注册客户端，跳过上传。"));
 		return;
 	}
 
@@ -14072,6 +14136,24 @@ void CWLServerTestDlg::RunLocalHeartbeat()
 	m_bRemoteInvoke = FALSE;
 }
 
+static UINT __stdcall LocalLogProc(LPVOID p)
+{
+	((CWLServerTestDlg*)p)->RunLocalLogTask();
+	return 0;
+}
+
+void CWLServerTestDlg::StartLocalLogTask()
+{
+	AfxBeginThread(LocalLogProc, this);
+}
+
+void CWLServerTestDlg::RunLocalLogTask()
+{
+	m_bRemoteInvoke = TRUE;
+	OnBnClickedLogAdd();
+	m_bRemoteInvoke = FALSE;
+}
+
 BOOL CWLServerTestDlg::StartLocalScene(int nClients)
 {
 	if (nClients <= 0) return FALSE;
@@ -14222,11 +14304,27 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			AgentBanner(_T("打压中"));
 		}
 	}
+	else if (pMsg->m_type == _T("log_task"))
+	{
+		// 后台线程执行，先回执避免阻塞控制通道
+		AfxBeginThread(LocalLogProc, this);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("log_task"));
+		AppendLogOutput(_T("已按主控指令启动日志任务（后台）。"));
+		AgentBanner(_T("日志任务已启动"));
+	}
 	else if (pMsg->m_type == _T("stop"))
 	{
+		// 真停止：停场景标志、停对时、停日志任务循环与心跳任务
 		::InterlockedExchange(&m_bAgentRunning, 0);
+		::InterlockedExchange((LONG*)&m_bLocalSceneOn, 0);
+		KillTimer(101);
+		g_bStopLogTask = TRUE;
+		if (CWnd* pStopBtn = GetDlgItem(IDC_BUTTON_LOG_STOP))
+			pStopBtn->PostMessage(BM_CLICK);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("stop"));
+		AppendLogOutput(_T("已按主控指令停止：场景/对时/日志任务已停。"));
 		AgentBanner(_T("已停止"));
 	}
 	else if (pMsg->m_type == _T("upload_cfg"))

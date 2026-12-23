@@ -319,3 +319,4 @@
 #define IDC_MH_BTN_CFGPROFILE           60031
 #define IDC_MH_BTN_REG                 60032
 #define IDC_MH_BTN_HB                  60033
+#define IDC_MH_BTN_LOGTASK             60034

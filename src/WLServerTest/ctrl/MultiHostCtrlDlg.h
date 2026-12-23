@@ -32,6 +32,8 @@ protected:
     afx_msg void OnCfgProfile();
     afx_msg void OnRegisterAll();
     afx_msg void OnHeartbeatAll();
+    afx_msg void OnLogTask();
+    afx_msg void OnHostDblClk(NMHDR* pNMHDR, LRESULT* pResult);
     afx_msg void OnNextPhase();
     afx_msg void OnTimer(UINT_PTR nIDEvent);
     afx_msg LRESULT OnCtrlMsg(WPARAM wParam, LPARAM lParam);
@@ -68,5 +70,7 @@ private:
     CfgProfile m_defCfg;                 // 默认配置（新增主机时复制）
     std::vector<CfgProfile> m_rowCfg;    // 各远程行配置（与行号对齐）
     CfgProfile& RowCfg(int nRow);
+    bool AnyRowChecked();
+    bool WantRow(int nRow);
     int m_nLocalPending;
 };

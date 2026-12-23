@@ -448,6 +448,8 @@ void StartLocalHeartbeat();   // 本机进程内只心跳
 void RunLocalRegister();      // 工作线程：只注册
 void RunLocalHeartbeat();     // 工作线程：只心跳
 void RunLocalScene(int nClients);   // 工作线程：起压（注册+心跳）
+void StartLocalLogTask();             // 本机进程内：日志任务（后台线程）
+void RunLocalLogTask();               // 工作线程：日志任务
 	afx_msg LRESULT OnAgentMsg(WPARAM wParam, LPARAM lParam);
 
 };
