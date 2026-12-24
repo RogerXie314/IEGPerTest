@@ -2134,7 +2134,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_bAgentRegRunning = FALSE;
 	m_bAgentHbRunning  = FALSE;
 	m_bAgentLogRunning = FALSE;
-	m_bLogTaskRemote = FALSE;
+	m_bLogTaskRemote = FALSE;	m_bLogParamsProvided = FALSE;
 	m_bAgentModeOn   = FALSE;
 	m_nLogEps        = 0;
 	m_nCfgQps        = 0;
@@ -13115,6 +13115,15 @@ void CWLServerTestDlg::OnBnClickedHbStop()
 
 void CWLServerTestDlg::OnBnClickedLogAdd()
 {
+	// v31: 日志任务已在运行时不允许重复添加（与心跳 g_nActiveHbThreads 同口径）
+	for (int iRow : m_setLogTaskRows)
+	{
+		if (m_listHeartBeat_MainWindow.GetItemText(iRow, 6) == _T("执行中"))
+		{
+			AppendLogOutput(_T("[LOG] 日志任务已在运行，本次不重复添加（需先「停止任务」再添加）。"));
+			return;
+		}
+	}
 	g_bStopLogTask = TRUE;  Sleep(300);  g_bStopLogTask = FALSE;
 	if (m_bLogTaskRemote)
 	{
@@ -13144,14 +13153,18 @@ void CWLServerTestDlg::OnBnClickedLogAdd()
 					::SendMessage(pW->GetSafeHwnd(), BM_SETCHECK, BST_CHECKED, 0);
 			}
 		}
-		CString sHttps; m_editHttpsCount.GetWindowText(sHttps);
-		if (_ttoi(sHttps) <= 0) m_editHttpsCount.SetWindowText(_T("1"));
-		CString sTcp; m_editTcpCount.GetWindowText(sTcp);
-		if (_ttoi(sTcp) <= 0) m_editTcpCount.SetWindowText(_T("1"));
-		CString sEpsH; m_editHttpsEps.GetWindowText(sEpsH);
-		if (_ttoi(sEpsH) <= 0) m_editHttpsEps.SetWindowText(_T("1"));   // 远程未下发每秒数时补 1
-		CString sEpsT; m_editTcpEps.GetWindowText(sEpsT);
-		if (_ttoi(sEpsT) <= 0) m_editTcpEps.SetWindowText(_T("1"));
+		if (!m_bLogParamsProvided)   // v32: 仅旧版控制台未携带参数时才补默认值
+		{
+			CString sHttps; m_editHttpsCount.GetWindowText(sHttps);
+			if (_ttoi(sHttps) <= 0) m_editHttpsCount.SetWindowText(_T("1"));
+			CString sTcp; m_editTcpCount.GetWindowText(sTcp);
+			if (_ttoi(sTcp) <= 0) m_editTcpCount.SetWindowText(_T("1"));
+			CString sEpsH; m_editHttpsEps.GetWindowText(sEpsH);
+			if (_ttoi(sEpsH) <= 0) m_editHttpsEps.SetWindowText(_T("1"));
+			CString sEpsT; m_editTcpEps.GetWindowText(sEpsT);
+			if (_ttoi(sEpsT) <= 0) m_editTcpEps.SetWindowText(_T("1"));
+		}
+		m_bLogParamsProvided = FALSE;   // 一次性
 	}
 	DWORD dwTypes = 0;
 	if (m_catClientOps.GetCheck())       dwTypes |= 0x00000001;
@@ -14119,7 +14132,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.4"));
+		SetWindowText(_T("WLServerTest V6.10.5"));
 		return;
 	}
 
@@ -14411,7 +14424,8 @@ void CWLServerTestDlg::SendStatus()
 	if (m_pAgentServer == NULL) return;
 	CCtrlMsg msg;
 	msg.m_type = _T("status");
-	msg.SetInt(_T("online"),   ParseTrailingInt(m_OnlineClientCountRigthData));
+	// v30: 在线 = 工具自身在发心跳的客户端数（原先取平台回包文本，平台未回包时恒 0）
+	msg.SetInt(_T("online"),   (int)g_nHeartBeatSending_ClientCount);
 	msg.SetInt(_T("reg_ok"),   ParseTrailingInt(m_cRegisteredClientCounts));
 	msg.SetInt(_T("reg_this"), (int)g_nTotalRegistered_ClientCount - s_nRegBaseThisRun);
 	msg.SetInt(_T("hb_sent"),  m_bAgentRunning ? m_nAgentClients : 0);
@@ -14442,7 +14456,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.4  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.5  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14543,6 +14557,18 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		}
 		else
 		{
+			// v32: 应用控制台下发的日志参数。携带时以 0 为准（0 = 该通道不添加），
+			// 不再像旧兜底那样把 0 补成 1，避免“配置是 0 却被加了两条任务”。
+			int nHttpsC = pMsg->GetInt(_T("https_clients"), -1);
+			if (nHttpsC >= 0)
+			{
+				m_bLogParamsProvided = TRUE;
+				CString sP;
+				sP.Format(_T("%d"), nHttpsC);                           m_editHttpsCount.SetWindowText(sP);
+				sP.Format(_T("%d"), pMsg->GetInt(_T("https_eps"), 0));   m_editHttpsEps.SetWindowText(sP);
+				sP.Format(_T("%d"), pMsg->GetInt(_T("tcp_clients"), 0)); m_editTcpCount.SetWindowText(sP);
+				sP.Format(_T("%d"), pMsg->GetInt(_T("tcp_eps"), 0));     m_editTcpEps.SetWindowText(sP);
+			}
 			m_bAgentLogRunning = TRUE;
 			AfxBeginThread(LocalLogProc, this);
 			AgentBanner(_T("日志任务已启动"));

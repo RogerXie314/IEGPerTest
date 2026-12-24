@@ -24,7 +24,6 @@ protected:
     afx_msg void OnDelHost();
     afx_msg void OnPrecheck();
     afx_msg void OnSetScenario();
-    afx_msg void OnStartAll();
     afx_msg void OnStopAll();
     afx_msg void OnCollect();
     afx_msg void OnExport();
