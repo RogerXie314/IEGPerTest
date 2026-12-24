@@ -4016,7 +4016,14 @@ BOOL CWLServerTestDlg::RegisterClientToServer(CString szComputerID, CString szCl
 
 
 
-	return SendInfoToServer.RegisterClientToServer(szComputerID,szClientID,szClientIP,strVer,strOS, pdwOutDevID);
+	BOOL bRegRet = SendInfoToServer.RegisterClientToServer(szComputerID,szClientID,szClientIP,strVer,strOS, pdwOutDevID);
+	USES_CONVERSION;
+	CString sDbg;
+	sDbg.Format(_T("REG result=%d client=%s ip=%s platform=%s:%s ver=%s"),
+		bRegRet ? 1 : 0, (LPCTSTR)szClientID, (LPCTSTR)szClientIP,
+		(LPCTSTR)m_strServerIP, (LPCTSTR)m_strServerPort, (LPCTSTR)strVer);
+	DebugTrace(W2A(sDbg));
+	return bRegRet;
 
 
 
@@ -5389,6 +5396,11 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	if (m_bRemoteInvoke)
 	{
 		UpdateData(TRUE);   // v22: remote invoke must sync controls->members like a real click
+		if (m_strServerIP.IsEmpty() || m_strServerIP == _T("0.0.0.0"))
+		{
+			AppendLogOutput(_T("远程注册中止：平台地址为空。请先在主控点「同步」下发平台地址/端口。"));
+			return;
+		}
 		if (m_strEditCtrl_ToRegisterClient_ClientIDPrefix.IsEmpty())
 			m_strEditCtrl_ToRegisterClient_ClientIDPrefix = _T("client");
 	}
@@ -5567,9 +5579,11 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	if (m_bRemoteInvoke)
 	{
 		CString sEvtReg;
-		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，按界面勾选方式）"), iNeedToRegClientCount,
-			(LPCTSTR)m_strEditCtrl_ToRegisterClient_ClientIDPrefix, (LPCTSTR)strFirstClientIPToRegister);
+		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，平台 %s:%s）"), iNeedToRegClientCount,
+			(LPCTSTR)m_strEditCtrl_ToRegisterClient_ClientIDPrefix, (LPCTSTR)strFirstClientIPToRegister,
+			(LPCTSTR)m_strServerIP, (LPCTSTR)m_strServerPort);
 		AppendLogOutput(sEvtReg);
+		{ USES_CONVERSION; DebugTrace(W2A(sEvtReg)); }
 	}
 
 	BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
@@ -6046,7 +6060,11 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
                 if (m_bRemoteInvoke)
                 {
                     ++nRegFailThisRun;
-                    AppendLogOutput(_T("远程注册失败一台，继续下一台。"));
+                    CString sFailMsg;
+					sFailMsg.Format(_T("远程注册失败：%s / %s → 平台 %s:%s（检查平台地址、端口与网络；被控端可勾选 Debug 日志）"),
+						(LPCTSTR)szUniqueClientID, (LPCTSTR)szUniqueClientIP,
+						(LPCTSTR)m_strServerIP, (LPCTSTR)m_strServerPort);
+					AppendLogOutput(sFailMsg);
                     continue;
                 }
                 ToolLog(_T("注册失败"));
@@ -14032,7 +14050,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.2"));
+		SetWindowText(_T("WLServerTest V6.10.3"));
 		return;
 	}
 
@@ -14322,7 +14340,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.2  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.3  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14650,6 +14668,20 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			reply.Set(sKey, arr[i]);
 		}
 		reply.SetInt(_T("rows"), nRows);
+		BOOL bDbg = (m_chkDebug.GetCheck() == BST_CHECKED) || (g_bEnableDebugOutput ? TRUE : FALSE);
+		reply.SetInt(_T("dbg_on"), bDbg ? 1 : 0);
+		int nDbg = 0;
+		if (bDbg)
+		{
+			CStringArray dbgArr;
+			nDbg = ReadDebugTail(dbgArr, 300);
+			for (int i = 0; i < nDbg; ++i)
+			{
+				CString sKey; sKey.Format(_T("d%d"), i);
+				reply.Set(sKey, dbgArr[i]);
+			}
+		}
+		reply.SetInt(_T("dbg_rows"), nDbg);
 		reply.SetInt(_T("eof"), 1);
 		AgentBanner(nRows > 0 ? _T("台账已回传") : _T("台账为空"));
 	}
@@ -14785,4 +14817,27 @@ BOOL ToolLogConfirm(LPCTSTR szMsg)
 	strMsg.Format(_T("%s [已直接执行，不再弹窗确认]"), szMsg == NULL ? _T("") : szMsg);
 	ToolLog(strMsg);
 	return TRUE;
+}
+
+int CWLServerTestDlg::ReadDebugTail(CStringArray& arr, int nMax)
+{
+    arr.RemoveAll();
+    TCHAR szExe[MAX_PATH] = { 0 };
+    ::GetModuleFileName(NULL, szExe, MAX_PATH);
+    CString sPath(szExe);
+    int p = sPath.ReverseFind(_T('\\'));
+    if (p > 0) sPath = sPath.Left(p);
+    TCHAR szHost[64] = { 0 }; DWORD dwHost = 64;
+    ::GetComputerName(szHost, &dwHost);
+    sPath += _T("\\logs\\"); sPath += szHost; sPath += _T("\\debug.log");
+    CStdioFile f;
+    if (!f.Open(sPath, CFile::modeRead | CFile::typeText)) return 0;
+    CStringArray all;
+    CString sLine;
+    while (f.ReadString(sLine)) all.Add(sLine);
+    f.Close();
+    int n = all.GetSize();
+    int nStart = (n > nMax) ? n - nMax : 0;
+    for (int i = nStart; i < n; ++i) arr.Add(all[i]);
+    return arr.GetSize();
 }

@@ -64,6 +64,8 @@ private:
     std::vector<CControlClient*> m_clients;
     CString ExeDir();
     int m_nMergedRows;
+    int m_nDebugHosts;                   // v29: 已合并 debug 的主机数
+    int m_nDebugLines;                   // v29: 已合并 debug 行数
     int m_nCollectedHosts;
     std::map<CString, int, CStringLess> m_mapHostRows;
     struct HostStat

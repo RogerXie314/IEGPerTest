@@ -40,6 +40,8 @@ CMultiHostCtrlDlg::CMultiHostCtrlDlg(CWnd* pParent)
     : CDialog(CMultiHostCtrlDlg::IDD, pParent)
 {
     m_nMergedRows = 0;
+    m_nDebugHosts = 0;
+    m_nDebugLines = 0;
     m_nPhase = 0;
     m_nCollectedHosts = 0;
     m_pCfg = NULL;
@@ -615,6 +617,8 @@ void CMultiHostCtrlDlg::OnStopAll()
 
 void CMultiHostCtrlDlg::OnCollect()
 {
+    m_nDebugHosts = 0;
+    m_nDebugLines = 0;
     CCtrlMsg msg;
     msg.m_type = _T("collect");
     msg.SetInt(_T("from_seq"), 0);
@@ -640,8 +644,25 @@ void CMultiHostCtrlDlg::OnCollect()
         ::CreateDirectory(sStats, NULL);
         if (PathFileExists(sSrc))
         {
-            ::CopyFile(sSrc, sStats + _T("\\merged_debug.log"), FALSE);
-            AppendEvent(_T("调试日志已汇总：stats\\merged_debug.log（被控端 debug 日志位于各被控机 logs\\<机器名>\\debug.log）"));
+            CStdioFile fIn;
+            if (fIn.Open(sSrc, CFile::modeRead | CFile::typeText))
+            {
+                FILE* fd = NULL;
+                if (_tfopen_s(&fd, sStats + _T("\\merged_debug.log"), _T("a")) == 0 && fd != NULL)
+                {
+                    _ftprintf(fd, _T("\r\n===== local %s =====\r\n"),
+                        (LPCTSTR)CTime::GetCurrentTime().Format(_T("%Y-%m-%d %H:%M:%S")));
+                    CString sLine; int nLoc = 0;
+                    while (fIn.ReadString(sLine) && nLoc < 300)
+                    { _ftprintf(fd, _T("%s\r\n"), (LPCTSTR)sLine); ++nLoc; }
+                    fclose(fd);
+                    m_nDebugLines += nLoc;
+                    ++m_nDebugHosts;
+                }
+                fIn.Close();
+            }
+
+            AppendEvent(_T("本机 debug 日志已追加到 stats\\merged_debug.log（被控端勾选 Debug 日志后，随「日志汇总」一并收集）"));
         }
     }
 }
@@ -757,6 +778,39 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
                 _ftprintf(fp, _T("%s\r\n"), (LPCTSTR)sLine);
             }
             fclose(fp);
+        }
+        int nDbgOn = pMsg->GetInt(_T("dbg_on"), 0);
+        int nDbg = pMsg->GetInt(_T("dbg_rows"), 0);
+        if (nDbgOn && nDbg > 0)
+        {
+            CString sDst = sDir + _T("\\merged_debug.log");
+            FILE* fd = NULL;
+            if (_tfopen_s(&fd, sDst, _T("a")) == 0 && fd != NULL)
+            {
+                _ftprintf(fd, _T("\r\n===== agent %s (%s) %s =====\r\n"), (LPCTSTR)sHost,
+                    (LPCTSTR)pMsg->Get(_T("scenario"), _T("-")),
+                    (LPCTSTR)CTime::GetCurrentTime().Format(_T("%Y-%m-%d %H:%M:%S")));
+                for (int i = 0; i < nDbg; ++i)
+                {
+                    CString k; k.Format(_T("d%d"), i);
+                    _ftprintf(fd, _T("%s\r\n"), (LPCTSTR)pMsg->Get(k));
+                }
+                fclose(fd);
+            }
+            m_nDebugLines += nDbg;
+            ++m_nDebugHosts;
+            CString sDbgEvt;
+            sDbgEvt.Format(_T("已合并被控端 debug：%s %d 行（累计 %d 行 / %d 台）→ stats\\merged_debug.log"),
+                (LPCTSTR)sHost, nDbg, m_nDebugLines, m_nDebugHosts);
+            AppendEvent(sDbgEvt);
+        }
+        else if (nDbgOn == 0)
+        {
+            AppendEvent(_T("该主机未开启 Debug 日志：被控端勾选「Debug日志」后，日志汇总会一并收集。"));
+        }
+        else if (nDbgOn == 1 && nDbg == 0)
+        {
+            AppendEvent(_T("该主机已开启 Debug，但 debug.log 暂无调试行（可先跑一次注册/上传再汇总）。"));
         }
         m_nMergedRows += nRows;
         m_mapHostRows[sHost] += nRows;
