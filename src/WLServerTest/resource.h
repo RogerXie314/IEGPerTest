@@ -320,6 +320,10 @@
 #define IDC_CFG_HTTPS_EPS                60116
 #define IDC_CFG_TCP_CNT                  60117
 #define IDC_CFG_TCP_EPS                  60118
+#define IDC_CFG_ADDR                    60119
+#define IDC_CFG_ADDR_LBL                60120
+#define IDC_CFG_ADDR_TIP                60121
+#define IDC_CFG_TIP                     60122
 #define IDC_MH_BTN_CFGPROFILE           60031
 #define IDC_MH_BTN_REG                 60032
 #define IDC_MH_BTN_HB                  60033

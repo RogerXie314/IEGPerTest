@@ -35,6 +35,10 @@ protected:
     afx_msg void OnLogTask();
     afx_msg void OnHostDblClk(NMHDR* pNMHDR, LRESULT* pResult);
     void OnLocalRowDblClk();   // v22: local row editable, applies to main dialog
+    void RefreshLocalRow();     // v26: 本机行整行随主界面双向同步
+    void RefreshSegments();     // v26: 按各行台数重算 ClientId 段
+    void ReadLocalCfgFromMain(CfgProfile& c);
+    void WriteLocalCfgToMain(const CfgProfile& c);
     void SaveHosts();          // v22: persist host list across close/reopen
     void LoadHosts();          // v22: restore host list on open
     afx_msg void OnNextPhase();
@@ -70,6 +74,8 @@ private:
     std::map<int, HostStat> m_hostStats;
     int m_nPhase;
     CCfgProfileDlg* m_pCfg;
+    CCfgProfileDlg* m_pAddCfg;           // v26: 添加主机（地址 + 配置同窗）
+    CfgProfile m_localCfg;               // v26: 本机行配置（与主界面双向同步）
     CfgProfile m_defCfg;                 // 默认配置（新增主机时复制）
     std::vector<CfgProfile> m_rowCfg;    // 各远程行配置（与行号对齐）
     CfgProfile& RowCfg(int nRow);

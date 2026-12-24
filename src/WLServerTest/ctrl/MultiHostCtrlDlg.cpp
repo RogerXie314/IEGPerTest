@@ -3,7 +3,6 @@
 #include "MultiHostCtrlDlg.h"
 #include "../WLServerTestDlg.h"
 #include "UiTheme.h"
-#include "AddHostDlg.h"
 
 #define LocalRowData 0x7FFFFFFF   // 本机行标记
 
@@ -44,6 +43,7 @@ CMultiHostCtrlDlg::CMultiHostCtrlDlg(CWnd* pParent)
     m_nPhase = 0;
     m_nCollectedHosts = 0;
     m_pCfg = NULL;
+    m_pAddCfg = NULL;
     m_nLocalPending = 0;
 }
 
@@ -61,6 +61,8 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     SetupList();
     InsertLocalRow();
     LoadHosts();   // v22: restore last host list
+    RefreshLocalRow();
+    RefreshSegments();
     FillScenarios();
     SetTimer(302, 2000, NULL);
     // v24: top address/count inputs removed from console
@@ -237,17 +239,24 @@ void CMultiHostCtrlDlg::RefreshKpi()
 
 void CMultiHostCtrlDlg::OnAddHost()
 {
-    // v24: top inputs removed; remember last dialog values as prefill
-    static CString sLastAddAddr;
-    static int nLastAddCount = 2000;
-    CAddHostDlg dlg(this);
-    dlg.m_addr = sLastAddAddr;
-    dlg.m_count = nLastAddCount > 0 ? nLastAddCount : 2000;
-    if (dlg.DoModal() != IDOK) return;
-    sLastAddAddr = dlg.m_addr;
-    nLastAddCount = dlg.m_count;
-    CString sAddr = dlg.m_addr;
+    // v26: 添加主机与配置合并为一个窗口：被控地址 + 全部压测参数，一步完成
+    static CString   sLastAddr;
+    static CfgProfile sLastCfg;
+    static BOOL      bHasLast = FALSE;
+
+    if (m_pAddCfg == NULL) m_pAddCfg = new CCfgProfileDlg(this);
+    m_pAddCfg->m_bAddMode = TRUE;
+    m_pAddCfg->LoadFrom(bHasLast ? sLastCfg : m_defCfg);
+    m_pAddCfg->m_addr = sLastAddr;
+    if (m_pAddCfg->DoModal() != IDOK) return;
+
+    CString sAddr = m_pAddCfg->m_addr;
     sAddr.Trim();
+    CfgProfile cfg;
+    m_pAddCfg->StoreTo(cfg);
+    sLastAddr = sAddr;
+    sLastCfg = cfg;
+    bHasLast = TRUE;
 
     CString sIp = sAddr;
     int nPort = 9900;
@@ -261,12 +270,13 @@ void CMultiHostCtrlDlg::OnAddHost()
     sIp.Trim();
     if (sIp.IsEmpty())
     {
-        AppendEvent(_T("被控端地址格式不正确，应为 IP 或 IP:端口。"));
+        AppendEvent(_T("被控端地址为空，未添加主机。"));
         return;
     }
 
-    int nTotal = dlg.m_count;
+    int nTotal = cfg.count;
     if (nTotal <= 0) nTotal = 2000;
+    cfg.count = nTotal;
 
     int nRow = m_lstHosts.GetItemCount();
     int nRemote = nRow - 1;          // 第 0 行为本机行，远程主机从 A 开始
@@ -274,52 +284,42 @@ void CMultiHostCtrlDlg::OnAddHost()
     if (nRemote < 26) sRole.Format(_T("%c"), (TCHAR)(_T('A') + nRemote));
     else              sRole.Format(_T("N%02d"), nRemote + 1);
 
-    int nBase = 0;
-    for (int i = 1; i < nRow; ++i) nBase += _ttoi(m_lstHosts.GetItemText(i, 3));
-
     m_lstHosts.InsertItem(nRow, sRole);
     m_lstHosts.SetItemText(nRow, 1, sIp);
     CString sTmp; sTmp.Format(_T("%d"), nPort);
     m_lstHosts.SetItemText(nRow, 2, sTmp);
     sTmp.Format(_T("%d"), nTotal);
     m_lstHosts.SetItemText(nRow, 3, sTmp);
-    CString sSeg; sSeg.Format(_T("%d-%d"), nBase + 1, nBase + nTotal);
-    m_lstHosts.SetItemText(nRow, 4, sSeg);
     m_lstHosts.SetItemText(nRow, 5, _T("0"));
     m_lstHosts.SetItemText(nRow, 6, _T("未连接"));
-    CString sVer;
-    if (m_pCfg && !m_pCfg->m_version.IsEmpty()) sVer = m_pCfg->m_version;
-    else if (CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent())
-        sVer = pMain->GetSelectedClientVersion();
-    if (sVer.IsEmpty()) sVer = _T("V300R011C01B090");
-    m_lstHosts.SetItemText(nRow, 8, sVer);
+    m_lstHosts.SetItemText(nRow, 8, cfg.version);
     {
-        CString sCfgTip; sCfgTip.Format(_T("待下发：%d台/%s"), _ttoi(m_lstHosts.GetItemText(nRow, 3)), (LPCTSTR)sVer);
+        CString sCfgTip;
+        sCfgTip.Format(_T("%s｜%d台｜%s"), (LPCTSTR)cfg.prefix, nTotal, (LPCTSTR)cfg.version);
         m_lstHosts.SetItemText(nRow, 9, sCfgTip);
-        RowCfg(nRow);  // 按当前默认配置冻结该行配置
-        RowCfg(nRow).count = nTotal;
-        RowCfg(nRow).version = sVer;
-        m_lstHosts.SetItemText(nRow, 13, m_defCfg.prefix);
-        m_lstHosts.SetItemText(nRow, 14, m_defCfg.startIp);
-        CString sSn; sSn.Format(_T("%d"), m_defCfg.startNo);
-        m_lstHosts.SetItemText(nRow, 15, sSn);
-        CString sEvtCfg; sEvtCfg.Format(_T("新主机配置：前缀 %s，起始IP %s，版本 %s"),
-            (LPCTSTR)m_defCfg.prefix, (LPCTSTR)m_defCfg.startIp, (LPCTSTR)m_defCfg.version);
-        AppendEvent(sEvtCfg);
     }
+    m_lstHosts.SetItemText(nRow, 13, cfg.prefix);
+    m_lstHosts.SetItemText(nRow, 14, cfg.startIp);
+    {
+        CString sSn; sSn.Format(_T("%d"), cfg.startNo);
+        m_lstHosts.SetItemText(nRow, 15, sSn);
+    }
+    m_lstHosts.SetItemData(nRow, nRow);
+    RowCfg(nRow) = cfg;
+    RefreshSegments();
 
     // 添加即自动连接并下发配置（预检口径：连接 + 下发 + 回执核对）
     while ((int)m_clients.size() <= nRow) m_clients.push_back(NULL);
     if (m_clients[nRow]) { m_clients[nRow]->Disconnect(); delete m_clients[nRow]; }
     m_clients[nRow] = new CControlClient();
-    m_lstHosts.SetItemData(nRow, nRow);
     BOOL bConn = m_clients[nRow]->Connect(sIp, nPort, this, 1500);
     m_lstHosts.SetItemText(nRow, 6, bConn ? _T("已连接") : _T("连接失败"));
     if (bConn) SendApplyConfig(nRow);
 
     CString sEvt;
-    sEvt.Format(_T("已添加主机 %s：%s:%d，%d 台，ClientId %s"),
-        (LPCTSTR)sRole, (LPCTSTR)sIp, nPort, nTotal, (LPCTSTR)sSeg);
+    sEvt.Format(_T("已添加主机 %s：%s:%d，%d 台，前缀 %s，起始IP %s，版本 %s（地址与配置同窗完成）"),
+        (LPCTSTR)sRole, (LPCTSTR)sIp, nPort, nTotal,
+        (LPCTSTR)cfg.prefix, (LPCTSTR)cfg.startIp, (LPCTSTR)cfg.version);
     AppendEvent(sEvt);
     RefreshSummary();
 }
@@ -344,6 +344,7 @@ void CMultiHostCtrlDlg::OnDelHost()
     }
 
     m_lstHosts.DeleteItem(nRow);
+    RefreshSegments();
     AppendEvent(_T("已删除选中主机。"));
     RefreshSummary();
 }
@@ -857,6 +858,7 @@ void CMultiHostCtrlDlg::OnCfgProfile()
         m_lstHosts.SetItemText(nRow, 14, target.startIp);
         CString sSn; sSn.Format(_T("%d"), target.startNo);
         m_lstHosts.SetItemText(nRow, 15, sSn);
+        RefreshSegments();
         if (nRow < (int)m_clients.size() && m_clients[nRow] && m_clients[nRow]->IsConnected())
         {
             SendApplyConfig(nRow);
@@ -986,54 +988,24 @@ void CMultiHostCtrlDlg::LoadHosts()
 }
 void CMultiHostCtrlDlg::OnLocalRowDblClk()
 {
+    // v26: 本机行双向同步——以主界面当前值为初值，保存后写回主界面并回读更新本行
     if (m_pCfg == NULL) m_pCfg = new CCfgProfileDlg(this);
-    m_pCfg->LoadFrom(m_defCfg);
+    m_pCfg->m_bAddMode = FALSE;
+    CfgProfile loc;
+    loc = m_localCfg;
+    ReadLocalCfgFromMain(loc);
+    m_pCfg->LoadFrom(loc);
     if (m_pCfg->DoModal() != IDOK) return;
-    m_pCfg->StoreTo(m_defCfg);
 
-    CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
-    if (pMain == NULL) return;
-    CString s;
-    if (!m_defCfg.srvIp.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_SERV_IP, m_defCfg.srvIp);
-    if (m_defCfg.srvPort > 0)
-    {
-        s.Format(_T("%d"), m_defCfg.srvPort);
-        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT, s);
-        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT2, s);
-    }
-    if (m_defCfg.count > 0)
-    {
-        s.Format(_T("%d"), m_defCfg.count);
-        pMain->SetDlgItemText(IDC_COMBO_REG_COUNT, s);
-    }
-    if (!m_defCfg.prefix.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_IDPRE, m_defCfg.prefix);
-    if (m_defCfg.startNo > 0)
-    {
-        s.Format(_T("%d"), m_defCfg.startNo);
-        pMain->SetDlgItemText(IDC_EDIT_STARTNUM, s);
-    }
-    if (!m_defCfg.startIp.IsEmpty())
-    {
-        int ia = 0, ib = 0, ic = 0, id = 0;
-        if (_stscanf_s(m_defCfg.startIp, _T("%d.%d.%d.%d"), &ia, &ib, &ic, &id) == 4)
-        {
-            CIPAddressCtrl* pIp = (CIPAddressCtrl*)pMain->GetDlgItem(IDC_IPADDRESS_CLIENT);
-            if (pIp) pIp->SetAddress((BYTE)ia, (BYTE)ib, (BYTE)ic, (BYTE)id);
-        }
-    }
-    // v25: read back, mirror into the local row, and warn if the write did not stick
-    CString sChk;
-    if (CWnd* pIp = pMain->GetDlgItem(IDC_IPADDRESS_CLIENT)) pIp->GetWindowText(sChk);
-    if (!m_defCfg.startIp.IsEmpty() && sChk != m_defCfg.startIp)
-        AppendEvent(_T("注意：起始IP 写回主界面未生效，注册仍会使用旧值。"));
-    m_lstHosts.SetItemText(0, 13, m_defCfg.prefix);
-    m_lstHosts.SetItemText(0, 14, m_defCfg.startIp);
-    {
-        CString sSn; sSn.Format(_T("%d"), m_defCfg.startNo);
-        m_lstHosts.SetItemText(0, 15, sSn);
-    }
-    pMain->AppendLogOutput(_T("本机配置已应用到主界面（双击本机行修改）。"));
-    AppendEvent(_T("本机配置已保存并应用到主界面。"));
+    CfgProfile cfg;
+    m_pCfg->StoreTo(cfg);
+    m_localCfg = cfg;
+    WriteLocalCfgToMain(cfg);
+    RefreshLocalRow();
+
+    AppendEvent(_T("本机配置已保存：已写回主界面，本机行同步刷新。"));
+    if (CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent())
+        pMain->AppendLogOutput(_T("本机配置已由控制台更新（双击本机行修改）。"));
 }
 
 void CMultiHostCtrlDlg::OnLogTask()
@@ -1201,17 +1173,9 @@ void CMultiHostCtrlDlg::DoPhase(int nPhase)
 
 void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
 {
-    if (nIDEvent == 302)   // 本机行：台数/版本跟随主界面刷新
+        if (nIDEvent == 302)   // v26: 本机行整行跟随主界面（台数/前缀/起始IP/起始编号/版本）
     {
-        for (int i = 0; i < m_lstHosts.GetItemCount(); ++i)
-        {
-            if (m_lstHosts.GetItemData(i) != LocalRowData) continue;
-            CString sCnt; sCnt.Format(_T("%d"), GetLocalCount());
-            if (m_lstHosts.GetItemText(i, 3) != sCnt) m_lstHosts.SetItemText(i, 3, sCnt);
-            CString sVer = GetLocalVersion();
-            if (m_lstHosts.GetItemText(i, 8) != sVer) m_lstHosts.SetItemText(i, 8, sVer);
-            break;
-        }
+        RefreshLocalRow();
         return;
     }
     if (nIDEvent == 300)
@@ -1244,4 +1208,139 @@ void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
         return;
     }
     CDialog::OnTimer(nIDEvent);
+}
+
+void CMultiHostCtrlDlg::RefreshLocalRow()
+{
+    for (int i = 0; i < m_lstHosts.GetItemCount(); ++i)
+    {
+        if (m_lstHosts.GetItemData(i) != LocalRowData) continue;
+        CfgProfile cur = m_localCfg;
+        ReadLocalCfgFromMain(cur);
+        m_localCfg = cur;
+
+        CString s;
+        s.Format(_T("%d"), cur.count);
+        if (m_lstHosts.GetItemText(i, 3) != s) m_lstHosts.SetItemText(i, 3, s);
+        if (m_lstHosts.GetItemText(i, 8) != cur.version) m_lstHosts.SetItemText(i, 8, cur.version);
+        if (m_lstHosts.GetItemText(i, 13) != cur.prefix) m_lstHosts.SetItemText(i, 13, cur.prefix);
+        if (m_lstHosts.GetItemText(i, 14) != cur.startIp) m_lstHosts.SetItemText(i, 14, cur.startIp);
+        s.Format(_T("%d"), cur.startNo);
+        if (m_lstHosts.GetItemText(i, 15) != s) m_lstHosts.SetItemText(i, 15, s);
+        m_lstHosts.SetItemText(i, 4, _T("-"));
+        s.Format(_T("进程内｜%s｜%d台｜%s"), (LPCTSTR)cur.prefix, cur.count, (LPCTSTR)cur.version);
+        if (m_lstHosts.GetItemText(i, 9) != s) m_lstHosts.SetItemText(i, 9, s);
+        break;
+    }
+}
+
+void CMultiHostCtrlDlg::RefreshSegments()
+{
+    int nBase = 0;
+    for (int i = 0; i < m_lstHosts.GetItemCount(); ++i)
+    {
+        if (m_lstHosts.GetItemData(i) == LocalRowData)
+        {
+            m_lstHosts.SetItemText(i, 4, _T("-"));
+            continue;
+        }
+        int n = _ttoi(m_lstHosts.GetItemText(i, 3));
+        if (n < 0) n = 0;
+        CString s;
+        s.Format(_T("%d-%d"), nBase + 1, nBase + n);
+        m_lstHosts.SetItemText(i, 4, s);
+        nBase += n;
+    }
+}
+
+void CMultiHostCtrlDlg::ReadLocalCfgFromMain(CfgProfile& c)
+{
+    CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
+    if (pMain == NULL) return;
+    CString s;
+    if (pMain->GetDlgItemText(IDC_EDIT_SERV_IP, s) > 0 && !s.IsEmpty()) c.srvIp = s;
+    if (pMain->GetDlgItemText(IDC_EDIT_SERV_PORT, s) > 0 && _ttoi(s) > 0) c.srvPort = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_LOG_HOST, s) > 0) c.logIp = s;
+    if (pMain->GetDlgItemText(IDC_EDIT_LOG_PORT, s) > 0) c.logPort = _ttoi(s);
+    c.useLog = (pMain->IsDlgButtonChecked(IDC_CHECK_USE_LOG_SERVER) == BST_CHECKED) ? TRUE : FALSE;
+    if (pMain->GetDlgItemText(IDC_EDIT_IDPRE, s) > 0 && !s.IsEmpty()) c.prefix = s;
+    if (pMain->GetDlgItemText(IDC_EDIT_STARTNUM, s) > 0 && _ttoi(s) > 0) c.startNo = _ttoi(s);
+    if (CWnd* pIpWnd = pMain->GetDlgItem(IDC_IPADDRESS_CLIENT))
+    {
+        CIPAddressCtrl* pIp = (CIPAddressCtrl*)pIpWnd;
+        BYTE a = 0, b = 0, cc = 0, d = 0;
+        pIp->GetAddress(a, b, cc, d);
+        if (a || b || cc || d)
+        {
+            CString t; t.Format(_T("%d.%d.%d.%d"), a, b, cc, d);
+            c.startIp = t;
+        }
+    }
+    int nCnt = GetLocalCount(); if (nCnt > 0) c.count = nCnt;
+    CString sVer = GetLocalVersion(); if (!sVer.IsEmpty()) c.version = sVer;
+    if (pMain->GetDlgItemText(IDC_EDIT_HB_INTERVAL, s) > 0 && _ttoi(s) > 0) c.hbInterval = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_HB_DURATION, s) > 0 && _ttoi(s) > 0) c.hbMinutes = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_LOG_TOTAL, s) > 0 && _ttoi(s) > 0) c.logTotal = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_HTTPS_COUNT, s) > 0) c.httpsCount = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_HTTPS_EPS, s) > 0) c.httpsEps = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_TCP_COUNT, s) > 0) c.tcpCount = _ttoi(s);
+    if (pMain->GetDlgItemText(IDC_EDIT_TCP_EPS, s) > 0) c.tcpEps = _ttoi(s);
+}
+
+void CMultiHostCtrlDlg::WriteLocalCfgToMain(const CfgProfile& c)
+{
+    CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
+    if (pMain == NULL) return;
+    CString s;
+    if (!c.srvIp.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_SERV_IP, c.srvIp);
+    if (c.srvPort > 0)
+    {
+        s.Format(_T("%d"), c.srvPort);
+        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT, s);
+        pMain->SetDlgItemText(IDC_EDIT_SERV_PORT2, s);
+    }
+    if (!c.logIp.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_LOG_HOST, c.logIp);
+    s.Format(_T("%d"), c.logPort);
+    pMain->SetDlgItemText(IDC_EDIT_LOG_PORT, s);
+    pMain->CheckDlgButton(IDC_CHECK_USE_LOG_SERVER, c.useLog ? BST_CHECKED : BST_UNCHECKED);
+    if (!c.prefix.IsEmpty()) pMain->SetDlgItemText(IDC_EDIT_IDPRE, c.prefix);
+    if (c.startNo > 0)
+    {
+        s.Format(_T("%d"), c.startNo);
+        pMain->SetDlgItemText(IDC_EDIT_STARTNUM, s);
+    }
+    {
+        int a = 0, b = 0, cc = 0, d = 0;
+        if (_stscanf_s(c.startIp, _T("%d.%d.%d.%d"), &a, &b, &cc, &d) == 4)
+        {
+            CIPAddressCtrl* pIp = (CIPAddressCtrl*)pMain->GetDlgItem(IDC_IPADDRESS_CLIENT);
+            if (pIp) pIp->SetAddress((BYTE)a, (BYTE)b, (BYTE)cc, (BYTE)d);
+        }
+    }
+    if (c.count > 0)
+    {
+        s.Format(_T("%d"), c.count);
+        pMain->SetDlgItemText(IDC_COMBO_REG_COUNT, s);
+    }
+    if (!c.version.IsEmpty())
+    {
+        CComboBox* pVer = (CComboBox*)pMain->GetDlgItem(IDC_COMBO_CLIENT_VERSION);
+        if (pVer)
+        {
+            int nIdx = pVer->FindStringExact(-1, c.version);
+            if (nIdx == CB_ERR) nIdx = pVer->AddString(c.version);
+            pVer->SetCurSel(nIdx);
+        }
+    }
+    if (c.hbInterval > 0) { s.Format(_T("%d"), c.hbInterval); pMain->SetDlgItemText(IDC_EDIT_HB_INTERVAL, s); }
+    if (c.hbMinutes > 0)  { s.Format(_T("%d"), c.hbMinutes);  pMain->SetDlgItemText(IDC_EDIT_HB_DURATION, s); }
+    s.Format(_T("%d"), c.logTotal);   pMain->SetDlgItemText(IDC_EDIT_LOG_TOTAL, s);
+    s.Format(_T("%d"), c.httpsCount); pMain->SetDlgItemText(IDC_EDIT_HTTPS_COUNT, s);
+    s.Format(_T("%d"), c.httpsEps);   pMain->SetDlgItemText(IDC_EDIT_HTTPS_EPS, s);
+    s.Format(_T("%d"), c.tcpCount);   pMain->SetDlgItemText(IDC_EDIT_TCP_COUNT, s);
+    s.Format(_T("%d"), c.tcpEps);     pMain->SetDlgItemText(IDC_EDIT_TCP_EPS, s);
+
+    // 让主界面 DDX 成员与控件一致（注册取前缀/起始编号用成员值）
+    if (!pMain->UpdateData(TRUE))
+        AppendEvent(_T("提示：主界面部分字段未同步为成员值，请检查主界面输入后再注册。"));
 }

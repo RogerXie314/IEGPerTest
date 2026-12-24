@@ -28,10 +28,13 @@ public:
     CCfgProfileDlg(CWnd* pParent = NULL);
     enum { IDD = IDD_CFG_PROFILE };
 
+    BOOL    m_bAddMode;   // v26: TRUE = 添加主机模式（显示「被控地址」行）
+    CString m_addr;       // v26: 被控地址（IP 或 IP:端口），仅添加模式使用
+
     CString m_serverIp;   int m_serverPort;
     CString m_logIp;      int m_logPort;     BOOL m_useLog;
     CString m_prefix;     int m_startNo;     CString m_startIp;
-    int     m_count;      // 新增主机默认台数（主机行台数为 0 时使用）
+    int     m_count;
     BOOL    m_same;
     int     m_hbInterval; int m_hbMinutes;
     CString m_version;
@@ -43,5 +46,7 @@ public:
 protected:
     virtual void DoDataExchange(CDataExchange* pDX);
     virtual BOOL OnInitDialog();
+    virtual void OnOK();
     DECLARE_MESSAGE_MAP()
 };
+
