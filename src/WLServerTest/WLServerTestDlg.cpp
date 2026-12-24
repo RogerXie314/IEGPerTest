@@ -5277,17 +5277,37 @@ struct REG_POOL_ARG
     int nEnd;
 };
 
+static LONG s_nRegPoolWorkers = 0;
+static LONG s_nRegPoolClients = 0;
+static LONG s_nRegPoolBase    = 0;
+
 unsigned int ThreadFunc_Register_Pool(PVOID pArgument)
 {
     REG_POOL_ARG* pArg = (REG_POOL_ARG*)pArgument;
     if (!pArg) return 0;
     for (int i = pArg->nStart; i < pArg->nEnd; ++i)
     {
-        // R5: registration stop is controlled by m_bRegisterSameTime_Now (not the task stop flag)
-        if (!g_WLServerTestDlg->m_bRegisterSameTime_Now) { Sleep(50); continue; }
+        if (!g_WLServerTestDlg->m_bRegisterSameTime_Now)
+        {
+            g_WLServerTestDlg->AppendLogOutput(_T("注册已停止：未执行的客户端按失败计入。"));
+            break;
+        }
         ThreadFunc_Register_SameTime((PVOID)&g_vecAllClientObjects[i]);
     }
     delete pArg;
+    if (0 == ::InterlockedDecrement(&s_nRegPoolWorkers))
+    {
+        int nClients = (int)s_nRegPoolClients;
+        int nSuccess = (int)g_nTotalRegistered_ClientCount - (int)s_nRegPoolBase;
+        if (nSuccess < 0) nSuccess = 0;
+        int nFail = nClients - nSuccess;
+        if (nFail < 0) nFail = 0;
+        g_WLServerTestDlg->m_bRegisterSameTime_Now = FALSE;
+        CString sDone;
+        sDone.Format(_T("注册完成（并发池）：本次成功 %d 台，失败 %d 台（累计 %d 台）。"),
+            nSuccess, nFail, (int)g_nTotalRegistered_ClientCount);
+        g_WLServerTestDlg->AppendLogOutput(sDone);
+    }
     return 0;
 }
 
@@ -5553,6 +5573,11 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 	}
 
 	BOOL bRegisterSameTime = m_bRegisterSameTime.GetCheck();
+	if (m_bRemoteInvoke && bRegisterSameTime && iNeedToRegClientCount <= 200)
+	{
+		bRegisterSameTime = FALSE;
+		AppendLogOutput(_T("远程注册：小规模（≤200 台）走逐台路径，逐条输出结果。"));
+	}
 
 
 
@@ -6164,10 +6189,15 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
         m_bRegisterSameTime_Now = TRUE;
+        s_nRegPoolBase    = (LONG)g_nTotalRegistered_ClientCount;
+        s_nRegPoolClients = iNeedToRegClientCount;
+        s_nRegPoolWorkers = 0;
     // R5: launch fixed-size registration pool instead of 2000 transient threads
     {
         const int REG_POOL_SIZE = 32;
         int nWorkers = iNeedToRegClientCount < REG_POOL_SIZE ? iNeedToRegClientCount : REG_POOL_SIZE;
+                CString sPool; sPool.Format(_T("注册任务已下发：%d 台，并发池 %d 线程（完成后输出结果）。"), iNeedToRegClientCount, nWorkers);
+                AppendLogOutput(sPool);
         if (nWorkers > 0)
         {
             int nPer = (iNeedToRegClientCount + nWorkers - 1) / nWorkers;
@@ -6177,6 +6207,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
                 pRegArg->nStart = w * nPer;
                 pRegArg->nEnd = (w + 1) * nPer;
                 if (pRegArg->nEnd > iNeedToRegClientCount) pRegArg->nEnd = iNeedToRegClientCount;
+                ::InterlockedIncrement(&s_nRegPoolWorkers);
                 AfxBeginThread((AFX_THREADPROC)ThreadFunc_Register_Pool, pRegArg, THREAD_PRIORITY_NORMAL, 0, 0, NULL);
             }
         }
@@ -6385,7 +6416,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (m_bRemoteInvoke)
+	if (m_bRemoteInvoke && !bRegisterSameTime)
 	{
 		CString sDoneReg;
 		sDoneReg.Format(_T("注册完成：本次成功 %d 台，失败 %d 台（累计 %d 台）。"),
@@ -14001,7 +14032,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.1"));
+		SetWindowText(_T("WLServerTest V6.10.2"));
 		return;
 	}
 
@@ -14291,7 +14322,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.1  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.2  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14537,6 +14568,17 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			sR.Format(_T("%d"), nStartNo);
 			SetDlgItemText(IDC_EDIT_STARTNUM, sR);
 			GetDlgItemText(IDC_EDIT_STARTNUM, m_strEditCtrl_ToRegisterClient_StartNum);
+		}
+		CString sSrvIpR = pMsg->Get(_T("srv_ip"));
+		int nSrvPortR = pMsg->GetInt(_T("srv_port"), 0);
+		if (!sSrvIpR.IsEmpty() && nSrvPortR > 0)
+		{
+			m_strServerIP = sSrvIpR;
+			m_strServerPort.Format(_T("%d"), nSrvPortR);
+			m_strServerPortHB = m_strServerPort;
+			SetDlgItemText(IDC_EDIT_SERV_IP, sSrvIpR);
+			SetDlgItemText(IDC_EDIT_SERV_PORT, m_strServerPort);
+			SetDlgItemText(IDC_EDIT_SERV_PORT2, m_strServerPort);
 		}
 		BOOL bAlready = m_bAgentRegRunning;
 		reply.m_type = _T("ack");

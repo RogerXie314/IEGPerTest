@@ -81,6 +81,10 @@ private:
     CfgProfile& RowCfg(int nRow);
     bool AnyRowChecked();
     bool WantRow(int nRow);
+    bool WantLocalRow();               // v27: 本机行是否勾选
+    int  CountChecked();               // v27: 已勾选远程主机数
+    void SetAllChecked();              // v27: 默认全选
+    afx_msg void OnSyncNow();          // v27: 「同步」= 下发配置 + 读状态
     void MergeLocalStats();
     int m_nLocalPending;
 };

@@ -246,3 +246,5 @@ archive/                        # SimulatorApp 历史构建脚本归档
 | V6.2 / V6.1 / V6.0 | 清理与文档整理 / 攻击报文多 stream 修复 / 注册 doPost 弹窗移除 |
 | V5.9 ~ V5.0 | OPT 调度大修 / 攻击报文 UI 复刻 / 短连接漏发修复 / 计数器原子化 / 崩溃修复 等 |
 | SimulatorApp | 详见 `simulator-subprocess`、`simulator-inproc-dll` 分支自带 CHANGELOG |
+
+> **2026-12-24 更新（V6.10.2）**：「配置同步」按钮改名「同步」（按勾选下发配置+汇总状态，不再弹配置窗口）；被控端小批量注册逐台可见并输出准确成功/失败；主机表默认全选，所有指令只作用于勾选行。交付包 `artifacts/WLServerTest_V6.10.2-万点双模式.zip`（34 文件）。
