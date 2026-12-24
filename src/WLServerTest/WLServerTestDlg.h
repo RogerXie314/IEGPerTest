@@ -450,6 +450,7 @@ int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
 	static ULONGLONG NowEpochMs();
 	void AgentBanner(LPCTSTR pszState);
 	void SendStatus();
+	CString GetActiveTaskText();   // v34: 当前运行任务文本（任务列/状态上报共用）
 public:
 	CString GetSelectedClientVersion();   // 供主控控制台读取当前版本
 int  GetLocalClientCount();               // 本机台数（主界面注册数量框）

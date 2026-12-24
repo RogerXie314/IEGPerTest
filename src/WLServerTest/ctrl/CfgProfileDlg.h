@@ -11,11 +11,12 @@ struct CfgProfile
     int hbInterval; int hbMinutes;
     CString version;
     int logTotal; int httpsCount; int httpsEps; int tcpCount; int tcpEps;
+    int ctrlPort;   // v34: 被控控制端口（原“端口”列，列删除后由字段保存）
 
     CfgProfile()
         : srvPort(8441), logPort(0), useLog(FALSE), startNo(1), count(2000), same(FALSE),
           hbInterval(30000), hbMinutes(7200), logTotal(1000),
-          httpsCount(0), httpsEps(0), tcpCount(5), tcpEps(1)
+          httpsCount(0), httpsEps(0), tcpCount(5), tcpEps(1), ctrlPort(9900)
     {
         prefix = _T("WLClient_");
         startIp = _T("6.6.6.6");

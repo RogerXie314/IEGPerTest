@@ -14132,7 +14132,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.5"));
+		SetWindowText(_T("WLServerTest V6.10.6"));
 		return;
 	}
 
@@ -14419,6 +14419,27 @@ void CWLServerTestDlg::StopLocalScene()
 }
 
 
+CString CWLServerTestDlg::GetActiveTaskText()
+{
+	// v34: 与任务面板活动任务一致：注册 / 心跳 / 短连接日志 / 威胁检测日志
+	CString s;
+	if (m_bAgentRegRunning) s += _T("注册 ");
+	if (g_nActiveHbThreads > 0) s += _T("心跳 ");
+	if (m_bAgentLogRunning)
+	{
+		CString t; BOOL bH = FALSE, bT = FALSE;
+		m_editHttpsCount.GetWindowText(t); if (_ttoi(t) > 0) bH = TRUE;
+		m_editTcpCount.GetWindowText(t);   if (_ttoi(t) > 0) bT = TRUE;
+		if (bH && bT) s += _T("短连接+威胁检测日志 ");
+		else if (bH)  s += _T("短连接日志 ");
+		else if (bT)  s += _T("威胁检测日志 ");
+		else          s += _T("日志任务 ");
+	}
+	s.Trim();
+	if (s.IsEmpty()) s = _T("待命");
+	return s;
+}
+
 void CWLServerTestDlg::SendStatus()
 {
 	if (m_pAgentServer == NULL) return;
@@ -14438,7 +14459,7 @@ void CWLServerTestDlg::SendStatus()
 	msg.SetInt(_T("file_sent"),(int)m_lFileLog_WL_SuccessCount);
 	CString sAgentPlat; m_ServerIPAddress.GetWindowText(sAgentPlat);
 	msg.Set(_T("plat"), sAgentPlat);
-	msg.Set(_T("task"), m_sAgentTaskState.IsEmpty() ? CString(_T("待命")) : m_sAgentTaskState);
+	msg.Set(_T("task"), GetActiveTaskText());   // v34: 上报实际运行任务
 	m_pAgentServer->SendAll(msg);
 }
 
@@ -14456,7 +14477,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.5  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.6  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }

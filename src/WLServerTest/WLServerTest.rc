@@ -98,7 +98,7 @@ END
 IDD_WLSERVERTEST_DIALOG DIALOGEX 0, 0, 820, 510
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_MINIMIZEBOX | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "WLServerTest V6.10.5"
+CAPTION "WLServerTest V6.10.6"
 FONT 9, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
     LTEXT           "WLServerTest  注册 / 心跳 / 日志(HTTPS+TCP) / 白名单",IDC_STATIC,5,5,560,10
@@ -390,8 +390,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 6,10,5,0
- PRODUCTVERSION 6,10,5,0
+ FILEVERSION 6,10,6,0
+ PRODUCTVERSION 6,10,6,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -407,12 +407,12 @@ BEGIN
         BLOCK "080403a8"
         BEGIN
             VALUE "CompanyName", "深圳市腾讯计算机系统有限公司"
-            VALUE "FileVersion", "6, 10, 5, 0"
+            VALUE "FileVersion", "6, 10, 6, 0"
             VALUE "InternalName", "WLServerTest.exe"
             VALUE "LegalCopyright", "版权所有 (C) 2015-2026"
             VALUE "OriginalFilename", "WLServerTest.exe"
             VALUE "ProductName", "终端安全管理"
-            VALUE "ProductVersion", "6, 10, 5, 0"
+            VALUE "ProductVersion", "6, 10, 6, 0"
         END
     END
     BLOCK "VarFileInfo"
@@ -515,10 +515,8 @@ LTEXT           "步骤: --",IDC_MH_ST_PHASE,740,9,72,8
     GROUPBOX        "关键指标",IDC_STATIC,8,206,804,58
     LTEXT           "在线/目标 --",IDC_MH_KPI1,16,220,104,10
     LTEXT           "在线率 --",IDC_MH_KPI2,126,220,88,10
-    LTEXT           "心跳应答率 --",IDC_MH_KPI3,218,220,104,10
-    LTEXT           "配置就绪度 --",IDC_MH_KPI4,328,220,104,10
-    LTEXT           "日志 EPS --",IDC_MH_KPI5,438,220,88,10
-    LTEXT           "文件成功率 --",IDC_MH_KPI6,530,220,110,10
+    LTEXT           "日志累计 --",IDC_MH_KPI3,218,220,88,10
+    LTEXT           "文件累计 --",IDC_MH_KPI4,312,220,110,10
     LTEXT           "事件流",IDC_STATIC,8,272,40,8
     EDITTEXT        IDC_MH_EDIT_EVENTS,8,284,804,138,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_BORDER
 END
