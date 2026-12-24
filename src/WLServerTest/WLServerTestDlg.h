@@ -6,6 +6,8 @@
 #include "ctrl/TokenBucket.h"
 
 #define WM_AGENT_START_REMOTE (WM_USER + 613)
+#define WM_APP_CLICK_BTN  (WM_USER + 614)
+#define WM_APP_SCENE_RUN  (WM_USER + 615)
 #include "afxwin.h"
 #include "afxcmn.h"
 #include "../common/UI/CGridListCtrlEx/CGridListCtrlEx.h"
@@ -418,12 +420,16 @@ BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
 	BOOL            m_bAgentRegRunning;   // v24: one register task at a time
 	BOOL            m_bAgentHbRunning;    // v24: one heartbeat task at a time
 	BOOL            m_bAgentLogRunning;   // v24: one log task at a time
+	BOOL            m_bLogTaskRemote;   // 本次「添加任务」点击是否由远程日志任务触发（一次性）
 	volatile LONG   m_bAgentRunning;
 	ULONGLONG       m_ullAgentT0;
 	CString         m_sAgentLogDir;
 	CString         m_sAgentHost;
 	CString m_sAgentTaskState;   // 当前任务状态（横幅同源，随状态上报）
 	BOOL            m_bRemoteInvoke;   // 远程调用时跳过输入校验弹框
+	void PostClickButton(UINT nId);                    // 投递一次真实按钮点击到界面线程
+	afx_msg LRESULT OnClickBtnPosted(WPARAM wParam, LPARAM lParam);
+	afx_msg LRESULT OnSceneRunPosted(WPARAM wParam, LPARAM lParam);
 	afx_msg void OnModeSelect();
 	afx_msg void OnBnClickedOpenCtrl();
 	void ApplyRunMode(BOOL bInit);
@@ -434,7 +440,9 @@ BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
 	int m_nFileConc;
 	CMultiHostCtrlDlg* m_pCtrlDlg;   // 非模态主控界面
 int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
+	int  m_nSceneHbPending;
 	BOOL StartSceneCore(int nClients, int nIntervalMs);
+	BOOL StartSceneAfterRegister(int nClients);
 	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);
 	void SampleStats();
 	void OnAgentArmed();
@@ -449,6 +457,7 @@ void StopLocalScene();
 	void LocalSampleStats();   // 本机台账采样（定时器 103）                    // 进程内本机停止
 void ScheduleLocalScene(int nClients);    // 本机行：5 秒后进程内起压（定时器 102）
 void ApplyLocalServerInfo(LPCTSTR pszIp, int nPort);   // 本机起压前补齐服务器信息
+	void ApplyServerForRemote(LPCTSTR pszIp, int nPort);   // 远程下发时把平台地址/端口写进界面（含心跳端口）
 void StartLocalRegister();
 	BOOL IsAgentModeOn() const;   // 供类外回调判断被控模式（按钮置灰恢复）
 	void LockLocalButtons(BOOL bLock);   // 被控模式本地按钮置灰/恢复    // 本机进程内只注册

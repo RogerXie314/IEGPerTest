@@ -809,37 +809,8 @@ CWLServerTestDlg::CWLServerTestDlg(CWnd* pParent): CDialog(CWLServerTestDlg::IDD
 
 
 
-	m_strServerPortHB = CProfileConfig::GetProfileConfigInstance()->ReadServerHBPort_FromIni();
-
-
-
-
-	if(m_strServerPortHB.GetLength() == 0)
-
-
-
-
-	{
-
-
-
-
-		m_strServerPortHB = _T("4575");
-
-
-
-
-
-
-
-
-
-		CProfileConfig::GetProfileConfigInstance()->WriteServerHBPort_ToIni(m_strServerPortHB);
-
-
-
-
-	}
+	// 心跳端口固定 4575：不读 ini、不判空、不写回，也不接受远程下发或界面修改
+	m_strServerPortHB = _T("4575");
 
 
 
@@ -889,7 +860,7 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 
 
-    DDX_Text(pDX, IDC_EDIT_SERV_PORT2,	m_strServerPortHB);
+    // 心跳端口固定 4575：不参与 DDX，避免界面值回写成员
 
 
 
@@ -1377,6 +1348,8 @@ BEGIN_MESSAGE_MAP(CWLServerTestDlg, CDialog)
 	ON_BN_CLICKED(IDC_BTN_OPEN_CTRL, &CWLServerTestDlg::OnBnClickedOpenCtrl)
     ON_MESSAGE(WM_AGENT_MSG, &CWLServerTestDlg::OnAgentMsg)
     ON_MESSAGE(WM_AGENT_START_REMOTE, &CWLServerTestDlg::OnAgentStartRemote)
+	ON_MESSAGE(WM_APP_CLICK_BTN, &CWLServerTestDlg::OnClickBtnPosted)
+	ON_MESSAGE(WM_APP_SCENE_RUN, &CWLServerTestDlg::OnSceneRunPosted)
 
 
 
@@ -2156,10 +2129,12 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_nAgentHbMinutes = 7200;
 	m_bLocalSceneOn = FALSE;
 	m_nLocalPendingCount = 0;
+	m_nSceneHbPending = 0;
 	m_bAgentRunning  = 0;
 	m_bAgentRegRunning = FALSE;
 	m_bAgentHbRunning  = FALSE;
 	m_bAgentLogRunning = FALSE;
+	m_bLogTaskRemote = FALSE;
 	m_bAgentModeOn   = FALSE;
 	m_nLogEps        = 0;
 	m_nCfgQps        = 0;
@@ -3010,6 +2985,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 	   m_ServerHBPort.SetWindowText(m_strServerPortHB);
+	   m_ServerHBPort.SetReadOnly(TRUE);
 
 
 
@@ -5347,6 +5323,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 {
+	UpdateData(TRUE);   // 控件→成员：用界面当前值，避免沿用 ini/上次的旧端口
 	// 本次注册统计基线（远程/手动均按本次结果汇报，避免累计值混淆）
 	int nRegBase = (int)g_nTotalRegistered_ClientCount;
 	int nRegFailThisRun = 0;
@@ -5360,7 +5337,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!m_bRemoteInvoke && !CheckServer_IP_Port_HBPort_NotEmpty())
+	if (!CheckServer_IP_Port_HBPort_NotEmpty())
 
 
 
@@ -5385,7 +5362,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-	if (!m_bRemoteInvoke && 0 == m_strEditCtrl_ToRegisterClient_ClientIDPrefix.GetLength())
+	if (0 == m_strEditCtrl_ToRegisterClient_ClientIDPrefix.GetLength())
 
 
 
@@ -5599,7 +5576,6 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 		// 远程/本机起压统一走并发池：客户端对象立即入库、不弹模态框、不阻塞界面
-	if (m_bRemoteInvoke)
 	{
 		CString sEvtReg;
 		sEvtReg.Format(_T("开始注册 %d 台（前缀 %s，起始IP %s，平台 %s:%s）"), iNeedToRegClientCount,
@@ -6418,7 +6394,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
 
 
 
-		CProfileConfig::GetProfileConfigInstance()->WriteServerHBPort_ToIni(m_strServerPortHB);
+		// 心跳端口固定 4575，不再写回 ini
 
 
 
@@ -7747,7 +7723,19 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 
-		sSendInfo[i]->CreateConnection(sock[i],g_WLServerTestDlg->m_strServerIP,g_WLServerTestDlg->m_strServerPortHB);
+		BOOL bHbConn = sSendInfo[i]->CreateConnection(sock[i],g_WLServerTestDlg->m_strServerIP,g_WLServerTestDlg->m_strServerPortHB);
+		if (!bHbConn)   // 建连失败必须留痕，否则会表现为“有任务、统计在线、平台离线”
+		{
+			CString sConnDbg;
+			sConnDbg.Format(_T("HB connect FAIL client=%s target=%s:%s"),
+				(LPCTSTR)g_vecAllClientObjects[pHeapArgs->iArrClientIndex[i]].GetClientID(),
+				(LPCTSTR)g_WLServerTestDlg->m_strServerIP,
+				(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB);
+			{ USES_CONVERSION; DebugTrace(W2A(sConnDbg)); }
+			static volatile LONG s_nHbConnFailLog = 0;
+			if (::InterlockedIncrement(&s_nHbConnFailLog) <= 3)
+				g_WLServerTestDlg->AppendLogOutput(sConnDbg);
+		}
 
 
 
@@ -7860,6 +7848,14 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 
+                    static volatile LONG s_nHbSkipLog = 0;
+                    if (::InterlockedIncrement(&s_nHbSkipLog) <= 3)
+                    {
+                    	CString sSkip;
+                    	sSkip.Format(_T("HB skip client=%s：未注册且重注册失败，已跳过发送"),
+                    		(LPCTSTR)g_vecAllClientObjects[pHeapArgs->iArrClientIndex[i]].GetClientID());
+                    	g_WLServerTestDlg->AppendLogOutput(sSkip);
+                    }
                     continue;
 
 
@@ -7891,6 +7887,16 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 				WriteWarn(_T("ST:HB SendHeartbeatToserver_TCP first time fails!Client index:%d;Socket:%d"),pHeapArgs->iArrClientIndex[i],sock[i]);
+				static volatile LONG s_nHbSendFailLog = 0;
+				if (::InterlockedIncrement(&s_nHbSendFailLog) <= 3)
+				{
+					CString sSendFail;
+					sSendFail.Format(_T("HB send FAIL client=%s target=%s:%s"),
+						(LPCTSTR)g_vecAllClientObjects[pHeapArgs->iArrClientIndex[i]].GetClientID(),
+						(LPCTSTR)g_WLServerTestDlg->m_strServerIP,
+						(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB);
+					g_WLServerTestDlg->AppendLogOutput(sSendFail);
+				}
 
 
 
@@ -9789,11 +9795,12 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 {
+	UpdateData(TRUE);   // 控件→成员：用界面当前值，避免沿用 ini/上次的旧端口
 
 
 
 
-	if (!m_bRemoteInvoke && !CheckServer_IP_Port_HBPort_NotEmpty())
+	if (!CheckServer_IP_Port_HBPort_NotEmpty())
 
 
 
@@ -9883,7 +9890,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-	if (!m_bRemoteInvoke && iNeedHB_ClientCount > g_nHeartBeatNotSending_ClientCount)
+	if (iNeedHB_ClientCount > g_nHeartBeatNotSending_ClientCount)
 
 
 
@@ -9893,7 +9900,12 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-		ToolLog(_T("已注册客户端不能重复注册"));
+		{
+			CString sHbTip;
+			sHbTip.Format(_T("心跳未启动：本次请求 %d 台，但已注册且未发心跳的客户端只有 %d 台。"),
+				iNeedHB_ClientCount, (int)g_nHeartBeatNotSending_ClientCount);
+			ToolLog(sHbTip);
+		}
 
 
 
@@ -10259,7 +10271,6 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 
-					g_nHeartBeatSending_ClientCount += iThisThread_ClientIndex; // R2a: actual count
 
 
 
@@ -10285,6 +10296,8 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 
 		pThreadArgs->iClientCount = iThisThread_ClientIndex; // R2a: last thread may carry fewer clients
+		// 按本线程实际台数累加（原写法只在凑满10台时累加，≤9台界面统计恒为0）
+		g_nHeartBeatSending_ClientCount += iThisThread_ClientIndex;
 		CString strOnlineClientCount;
 
 
@@ -10312,6 +10325,18 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 			g_vecAllClientObjects[pThreadArgs->iArrClientIndex[k]].Client_SetOnline(FALSE);
 		}
 
+		{
+			static volatile LONG s_nHbStartLog = 0;
+			if (::InterlockedIncrement(&s_nHbStartLog) <= 5)
+			{
+				CString sHbStart;
+				sHbStart.Format(_T("[HB] 线程启动：本线程分配 %d 台，目标 %s:%s"),
+					iThisThread_ClientIndex,
+					(LPCTSTR)g_WLServerTestDlg->m_strServerIP,
+					(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB);
+				g_WLServerTestDlg->AppendLogOutput(sHbStart);
+			}
+		}
 		InterlockedIncrement(&g_nActiveHbThreads); // v16: track thread count
 		AfxBeginThread((AFX_THREADPROC)ThreadFunc_HeartbeatSend_New, (PHB_SENDER_THREAD_ARG)pThreadArgs, THREAD_PRIORITY_ABOVE_NORMAL, 0, 0, NULL); // R3
 
@@ -12120,6 +12145,7 @@ void CWLServerTestDlg::OnBnClicked_PortsTest()
 
 
 {
+	UpdateData(TRUE);   // 控件→成员：用界面当前值，避免沿用 ini/上次的旧端口
 
 
 
@@ -13090,8 +13116,9 @@ void CWLServerTestDlg::OnBnClickedHbStop()
 void CWLServerTestDlg::OnBnClickedLogAdd()
 {
 	g_bStopLogTask = TRUE;  Sleep(300);  g_bStopLogTask = FALSE;
-	if (m_bRemoteInvoke)
+	if (m_bLogTaskRemote)
 	{
+		m_bLogTaskRemote = FALSE;   // 一次性：本次点击由远程日志任务触发
 		// 远程下发：至少勾选一个日志分类、至少一个通道，避免被控端弹框
 		BOOL bAnyCat = FALSE;
 		for (CWnd* pW = GetWindow(GW_CHILD); pW; pW = pW->GetWindow(GW_HWNDNEXT))
@@ -13121,6 +13148,10 @@ void CWLServerTestDlg::OnBnClickedLogAdd()
 		if (_ttoi(sHttps) <= 0) m_editHttpsCount.SetWindowText(_T("1"));
 		CString sTcp; m_editTcpCount.GetWindowText(sTcp);
 		if (_ttoi(sTcp) <= 0) m_editTcpCount.SetWindowText(_T("1"));
+		CString sEpsH; m_editHttpsEps.GetWindowText(sEpsH);
+		if (_ttoi(sEpsH) <= 0) m_editHttpsEps.SetWindowText(_T("1"));   // 远程未下发每秒数时补 1
+		CString sEpsT; m_editTcpEps.GetWindowText(sEpsT);
+		if (_ttoi(sEpsT) <= 0) m_editTcpEps.SetWindowText(_T("1"));
 	}
 	DWORD dwTypes = 0;
 	if (m_catClientOps.GetCheck())       dwTypes |= 0x00000001;
@@ -13181,19 +13212,25 @@ if (dwTypes == 0)
 // r7: 分离双通道——HTTPS 短连接（低 26 位）与 TCP 长连接威胁检测（高 5 位 0x7C000000）
 	BOOL bHttpsLog = (dwTypes & 0x03FFFFFF) != 0;
 	BOOL bTcpLog   = (dwTypes & 0x7C000000) != 0;
-	BOOL bHttpsRun = bHttpsLog && (nHttpsC > 0);
-	BOOL bTcpRun   = bTcpLog   && (nTcpC   > 0);
+	BOOL bHttpsRun = bHttpsLog && (nHttpsC > 0) && (nHttpsEps > 0);
+	BOOL bTcpRun   = bTcpLog   && (nTcpC   > 0) && (nTcpEps   > 0);
 
+	
 	if (!bHttpsRun && !bTcpRun)
 	{
 		if (bHttpsLog && !bTcpLog)
-			ToolLog(_T("请填写 HTTPS 客户端数（短连接日志）"));
+			ToolLog(_T("未添加 HTTPS 日志任务：HTTPS 客户端数和每秒条数都必须大于 0（不能为 0 或空）"));
 		else if (!bHttpsLog && bTcpLog)
-			ToolLog(_T("请填写 TCP 客户端数（威胁检测长连接日志）"));
+			ToolLog(_T("未添加 TCP 日志任务：TCP 客户端数和每秒条数都必须大于 0（不能为 0 或空）"));
 		else
-			ToolLog(_T("请填写至少一个通道的客户端数"));
+			ToolLog(_T("未添加日志任务：两个通道的客户端数与每秒条数都未填全（HTTPS 与 TCP 各自独立，填全任一通道即可）"));
 		return;
 	}
+	// 两个通道互相独立：某通道参数不全只跳过该通道，另一通道照常添加
+	if (bHttpsLog && !bHttpsRun)
+		AppendLogOutput(_T("HTTPS 通道参数不全（客户端数/每秒条数为 0 或空），本次未添加 HTTPS 任务。"));
+	if (bTcpLog && !bTcpRun)
+		AppendLogOutput(_T("TCP 通道参数不全（客户端数/每秒条数为 0 或空），本次未添加 TCP 任务。"));
 
 	CString sTmp;
 	sTmp.Format(_T("%d"), nTotal);
@@ -13775,6 +13812,15 @@ void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 	if (nIDEvent == 100) { SampleStats(); SendStatus(); return; }
 	if (nIDEvent == 103) { LocalSampleStats(); return; }
 	if (nIDEvent == 303) { LockLocalButtons(m_bAgentModeOn); return; }
+	if (nIDEvent == 104)
+	{
+		if (m_bRegisterSameTime_Now) return;   // 注册仍在进行
+		KillTimer(104);
+		int n = m_nSceneHbPending;
+		m_nSceneHbPending = 0;
+		if (n > 0) StartSceneAfterRegister(n);
+		return;
+	}
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
 	if (nIDEvent == 102)
 	{
@@ -14188,7 +14234,25 @@ void CWLServerTestDlg::ApplyLocalServerInfo(LPCTSTR pszIp, int nPort)
 	{
 		CString s; s.Format(_T("%d"), nPort);
 		m_ServerRegPort.SetWindowText(s);
-		m_ServerHBPort.SetWindowText(s);
+		// 心跳端口独立配置(4575)：本函数只同步注册端口
+	}
+
+}
+void CWLServerTestDlg::ApplyServerForRemote(LPCTSTR pszIp, int nPort)
+{
+	if (pszIp != NULL && *pszIp != _T('\0'))
+	{
+		m_strServerIP = pszIp;
+		m_ServerIPAddress.SetWindowText(pszIp);
+		SetDlgItemText(IDC_EDIT_SERV_IP, pszIp);
+	}
+	if (nPort > 0)
+	{
+		CString s; s.Format(_T("%d"), nPort);
+		m_strServerPort = s;
+		// 心跳端口是平台独立配置（本例 4575），远程下发只同步注册端口，不动心跳端口
+		m_ServerRegPort.SetWindowText(s);
+		SetDlgItemText(IDC_EDIT_SERV_PORT, s);
 	}
 }
 
@@ -14217,6 +14281,29 @@ static UINT __stdcall LocalSceneProc(LPVOID p)
 	return 0;
 }
 
+void CWLServerTestDlg::PostClickButton(UINT nId)
+{
+	::PostMessage(GetSafeHwnd(), WM_APP_CLICK_BTN, (WPARAM)nId, 0);
+}
+
+LRESULT CWLServerTestDlg::OnClickBtnPosted(WPARAM wParam, LPARAM)
+{
+	UINT nId = (UINT)wParam;
+	CWnd* pBtn = GetDlgItem(nId);
+	if (pBtn == NULL || !::IsWindow(pBtn->GetSafeHwnd())) return 0;
+	BOOL bWasEnabled = pBtn->IsWindowEnabled();
+	if (!bWasEnabled) pBtn->EnableWindow(TRUE);   // 被控模式下按钮为禁用态，远程下发仍需执行
+	pBtn->SendMessage(BM_CLICK, 0, 0);
+	if (!bWasEnabled && ::IsWindow(pBtn->GetSafeHwnd())) pBtn->EnableWindow(FALSE);
+	return 0;
+}
+
+LRESULT CWLServerTestDlg::OnSceneRunPosted(WPARAM wParam, LPARAM)
+{
+	StartSceneCore((int)wParam, 0);
+	return 0;
+}
+
 BOOL CWLServerTestDlg::IsAgentModeOn() const
 {
 	return m_bAgentModeOn;
@@ -14224,12 +14311,12 @@ BOOL CWLServerTestDlg::IsAgentModeOn() const
 
 void CWLServerTestDlg::StartLocalRegister()
 {
-	AfxBeginThread(LocalRegProc, this);
+	PostClickButton(IDC_BUTTON_REG_REG);
 }
 
 void CWLServerTestDlg::StartLocalHeartbeat()
 {
-	AfxBeginThread(LocalHbProc, this);
+	PostClickButton(IDC_BUTTON_HEARTBEAT_AddTask);
 }
 
 static int s_nRegBaseThisRun = 0;
@@ -14237,18 +14324,12 @@ static int s_nRegBaseThisRun = 0;
 void CWLServerTestDlg::RunLocalRegister()
 {
 	s_nRegBaseThisRun = (int)g_nTotalRegistered_ClientCount;
-	m_bRemoteInvoke = TRUE;
-	OnBnClicked_RegisterClients();
-	m_bRemoteInvoke = FALSE;
-	m_bAgentRegRunning = FALSE;
-	if (m_bAgentModeOn) SendStatus();   // 注册结束立即回传状态（已注册台数等）
+	PostClickButton(IDC_BUTTON_REG_REG);   // 模拟点击原「开始注册」按钮
 }
 
 void CWLServerTestDlg::RunLocalHeartbeat()
 {
-	m_bRemoteInvoke = TRUE;
-	OnBnClickedButtonHeartbeat_AddTask();
-	m_bRemoteInvoke = FALSE;
+	PostClickButton(IDC_BUTTON_HEARTBEAT_AddTask);   // 模拟点击原「开始心跳」按钮
 }
 
 static UINT __stdcall LocalLogProc(LPVOID p)
@@ -14259,14 +14340,13 @@ static UINT __stdcall LocalLogProc(LPVOID p)
 
 void CWLServerTestDlg::StartLocalLogTask()
 {
-	AfxBeginThread(LocalLogProc, this);
+	PostClickButton(IDC_BUTTON_LOG_ADD);
 }
 
 void CWLServerTestDlg::RunLocalLogTask()
 {
-	m_bRemoteInvoke = TRUE;
-	OnBnClickedLogAdd();
-	m_bRemoteInvoke = FALSE;
+	m_bLogTaskRemote = TRUE;
+	PostClickButton(IDC_BUTTON_LOG_ADD);   // 模拟点击原「添加任务」按钮
 }
 
 BOOL CWLServerTestDlg::StartLocalScene(int nClients)
@@ -14310,10 +14390,9 @@ void CWLServerTestDlg::RunLocalScene(int)
 	LocalSampleStats();   // Begin 之后立即记首行（线程安全，内部临界区）
 	if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
 		m_pCtrlDlg->AppendEvent(_T("本机起压：后台开始（注册+心跳）。"));
-	BOOL bOk = StartSceneCore(nLocal, 0);
-	if (!bOk) m_bLocalSceneOn = FALSE;
+	::PostMessage(GetSafeHwnd(), WM_APP_SCENE_RUN, (WPARAM)nLocal, 0);
 	if (m_pCtrlDlg && ::IsWindow(m_pCtrlDlg->GetSafeHwnd()))
-		m_pCtrlDlg->AppendEvent(bOk ? _T("本机起压完成（后台）。") : _T("本机起压失败（后台）。"));
+		m_pCtrlDlg->AppendEvent(_T("本机起压：已投递到界面线程（注册+心跳）。"));
 }
 
 
@@ -14502,7 +14581,7 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		{
 			s.Format(_T("%d"), nSrvPort);
 			m_ServerRegPort.SetWindowText(s);
-			m_ServerHBPort.SetWindowText(s);
+			// 心跳端口独立配置(4575)：apply_config 只同步注册端口
 		}
 		CheckDlgButton(IDC_CHECK_USE_LOG_SERVER, pMsg->GetInt(_T("use_log")) ? BST_CHECKED : BST_UNCHECKED);
 		CString sLogIp = pMsg->Get(_T("log_ip"));
@@ -14616,53 +14695,65 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		{
 			m_strServerIP = sSrvIpR;
 			m_strServerPort.Format(_T("%d"), nSrvPortR);
-			m_strServerPortHB = m_strServerPort;
+			// 心跳端口独立配置(4575)：register_only 只同步注册端口，不得赋给 m_strServerPortHB
 			SetDlgItemText(IDC_EDIT_SERV_IP, sSrvIpR);
 			SetDlgItemText(IDC_EDIT_SERV_PORT, m_strServerPort);
-			SetDlgItemText(IDC_EDIT_SERV_PORT2, m_strServerPort);
 		}
-		BOOL bAlready = m_bAgentRegRunning;
-		reply.m_type = _T("ack");
-		reply.Set(_T("stage"), _T("register"));
-		if (bAlready)
-		{
-			reply.SetInt(_T("already"), 1);
-			AppendLogOutput(_T("注册任务已在运行：忽略重复指令，未新增任务。"));
-		}
-		else
-		{
-			reply.Set(_T("srv_ip"), m_strServerIP);
-			reply.SetInt(_T("srv_port"), _ttoi(m_strServerPort));
-			reply.SetInt(_T("count"), nCount);
-			reply.Set(_T("prefix"), sPf);
-			reply.Set(_T("start_ip"), sIpR);
-			m_bAgentRegRunning = TRUE;
-			AfxBeginThread(LocalRegProc, this);
-			AgentBanner(_T("注册已启动"));
-		}
+			CWnd* pRegBtn = GetDlgItem(IDC_BUTTON_REG_REG);
+			BOOL bBusy = (m_bRegisterSameTime_Now ? TRUE : FALSE);
+			reply.m_type = _T("ack");
+			reply.Set(_T("stage"), _T("register"));
+			if (bBusy)
+			{
+				reply.SetInt(_T("already"), 1);
+				AppendLogOutput(_T("注册任务已在运行：忽略重复指令，未新增任务。"));
+			}
+			else
+			{
+				reply.Set(_T("srv_ip"), m_strServerIP);
+				reply.SetInt(_T("srv_port"), _ttoi(m_strServerPort));
+				reply.SetInt(_T("count"), nCount);
+				reply.Set(_T("prefix"), sPf);
+				reply.Set(_T("start_ip"), sIpR);
+				m_bAgentRegRunning = TRUE;
+				UpdateData(TRUE);                      // 控件→成员，等同真实点击前的界面状态
+				PostClickButton(IDC_BUTTON_REG_REG);   // 模拟点击原「开始注册」按钮
+				AgentBanner(_T("注册已启动"));
+			}
 	}
 	else if (pMsg->m_type == _T("hb_only"))
 	{
 		// v23: apply controller-sent heartbeat parameters before starting
 		UpdateData(TRUE);
+		// 心跳只同步平台 IP；心跳端口是平台独立配置（4575），不随注册端口下发
+		{
+			CString sHbSrvIp = pMsg->Get(_T("srv_ip"));
+			if (!sHbSrvIp.IsEmpty())
+				ApplyServerForRemote((LPCTSTR)sHbSrvIp, 0);
+		}
 		CString sH;
 		int nHCount = pMsg->GetInt(_T("count"), 0);
 		if (nHCount > 0)
 		{
 			m_nAgentClients = nHCount;
 			sH.Format(_T("%d"), nHCount);
-			m_comHB_ClientCount.SetWindowText(sH);
+			m_comHB_ClientCount.ResetContent();   // 下拉列表式 combo：SetWindowText 不生效
+			m_comHB_ClientCount.AddString(sH);
+			m_comHB_ClientCount.SetCurSel(0);
 		}
 		int nHbMs = pMsg->GetInt(_T("hb_ms"), 0);
 		if (nHbMs > 0)
 		{
 			sH.Format(_T("%d"), nHbMs);
-			m_comHB_Interval.SetWindowText(sH);
+			m_comHB_Interval.ResetContent();      // 下拉列表式 combo：SetWindowText 不生效
+			m_comHB_Interval.AddString(sH);
+			m_comHB_Interval.SetCurSel(0);
 		}
-		BOOL bHbAlready = m_bAgentHbRunning;
+		CWnd* pHbBtn = GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask);
+		BOOL bHbBusy = (g_nActiveHbThreads > 0);
 		reply.m_type = _T("ack");
 		reply.Set(_T("stage"), _T("hb"));
-		if (bHbAlready)
+		if (bHbBusy)
 		{
 			reply.SetInt(_T("already"), 1);
 			AppendLogOutput(_T("心跳任务已在运行：忽略重复指令，未新增任务。"));
@@ -14670,7 +14761,8 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		else
 		{
 			m_bAgentHbRunning = TRUE;
-			AfxBeginThread(LocalHbProc, this);
+			UpdateData(TRUE);                              // 控件→成员，等同真实点击前的界面状态
+			PostClickButton(IDC_BUTTON_HEARTBEAT_AddTask); // 模拟点击原「开始心跳」按钮
 			AgentBanner(_T("心跳已启动"));
 		}
 	}
@@ -14801,9 +14893,34 @@ BOOL CWLServerTestDlg::StartSceneCore(int nClients, int nIntervalMs)
 		m_editHbInterval.SetWindowText(si);
 	}
 
-	m_bRemoteInvoke = TRUE;
-	OnBnClicked_RegisterClients();
+	{
+		CWnd* pRegBtn = GetDlgItem(IDC_BUTTON_REG_REG);
+		if (pRegBtn != NULL && ::IsWindow(pRegBtn->GetSafeHwnd()))
+			pRegBtn->SendMessage(BM_CLICK, 0, 0);   // 模拟点击原「开始注册」
+	}
 
+	m_nSceneHbPending = nClients;
+	if (m_bRegisterSameTime_Now)
+	{
+		// 并发池注册是异步的：等注册结束再点「开始心跳」，否则没有可发心跳的客户端
+		SetTimer(104, 500, NULL);
+		return TRUE;
+	}
+	return StartSceneAfterRegister(nClients);
+}
+
+BOOL CWLServerTestDlg::StartSceneAfterRegister(int nClients)
+{
+	int nAvailable = (int)g_nHeartBeatNotSending_ClientCount;
+	int nUse = (nClients < nAvailable) ? nClients : nAvailable;
+	if (nUse <= 0)
+	{
+		AppendLogOutput(_T("起压：注册完成后没有可发心跳的客户端，已跳过心跳。"));
+		return FALSE;
+	}
+
+	CString s;
+	s.Format(_T("%d"), nUse);
 	m_comHB_ClientCount.ResetContent();
 	m_comHB_ClientCount.AddString(s);
 	m_comHB_ClientCount.SetCurSel(0);
@@ -14814,8 +14931,11 @@ BOOL CWLServerTestDlg::StartSceneCore(int nClients, int nIntervalMs)
 	m_comHB_TotalMinutes.AddString(sHbMin);
 	m_comHB_TotalMinutes.SetCurSel(0);
 
-	GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask)->SendMessage(BM_CLICK);
-	m_bRemoteInvoke = FALSE;
+	{
+		CWnd* pHbBtn = GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask);
+		if (pHbBtn != NULL && ::IsWindow(pHbBtn->GetSafeHwnd()))
+			pHbBtn->SendMessage(BM_CLICK, 0, 0);   // 模拟点击原「开始心跳」
+	}
 	return TRUE;
 }
 

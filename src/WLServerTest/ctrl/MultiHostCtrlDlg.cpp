@@ -1160,6 +1160,7 @@ void CMultiHostCtrlDlg::SendApplyConfig(int nRow)
     msg.SetInt(_T("reg_same"), c.same ? 1 : 0);
     msg.SetInt(_T("hb_ms"), c.hbInterval);
     msg.SetInt(_T("hb_min"), c.hbMinutes);
+        msg.Set(_T("srv_ip"), c.srvIp);      // 心跳只带平台 IP；心跳端口(4575)为平台独立配置，不随注册端口下发
     msg.SetInt(_T("log_total"), c.logTotal);
     msg.SetInt(_T("https_clients"), c.httpsCount);
     msg.SetInt(_T("https_eps"), c.httpsEps);
@@ -1242,7 +1243,18 @@ void CMultiHostCtrlDlg::OnHeartbeatAll()
         int nLocal = GetLocalCount();
         if (nLocal > 0)
         {
-            if (CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent()) pMain->StartLocalHeartbeat();
+            if (CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent())
+            {
+            	int nLocalRow = -1;
+            	for (int r = 0; r < (int)m_clients.size(); ++r)
+            		if (m_lstHosts.GetItemData(r) == LocalRowData) { nLocalRow = r; break; }
+            	if (nLocalRow >= 0)
+            	{
+            		CfgProfile& lc = RowCfg(nLocalRow);
+            		pMain->ApplyServerForRemote(lc.srvIp, lc.srvPort);   // 本机心跳同样对齐平台端口
+            	}
+            	pMain->StartLocalHeartbeat();
+            }
             CString s; s.Format(_T("本机开始心跳 %d 台（进程内）。"), nLocal);
             AppendEvent(s);
         }
