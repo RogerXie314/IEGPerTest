@@ -4016,6 +4016,29 @@ BOOL CWLServerTestDlg::RegisterClientToServer(CString szComputerID, CString szCl
 
 
 
+	// v30: 注册前探测平台端口，失败时记录错误码，区分“地址/端口错”与“网络不通”
+	{
+		USES_CONVERSION;
+		SOCKET sProbe = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (sProbe != INVALID_SOCKET)
+		{
+			sockaddr_in saProbe = { 0 };
+			saProbe.sin_family = AF_INET;
+			saProbe.sin_port = htons((u_short)_ttoi(m_strServerPort));
+ 			saProbe.sin_addr.S_un.S_addr = ::inet_addr(CT2A(m_strServerIP));
+			int nPRet = ::connect(sProbe, (sockaddr*)&saProbe, sizeof(saProbe));
+			int nPErr = (nPRet == 0) ? 0 : ::WSAGetLastError();
+			::closesocket(sProbe);
+			if (nPRet != 0)
+			{
+				CString sProbe;
+				sProbe.Format(_T("平台探测失败：%s:%s 不可达（err=%d；10061 端口未监听/被拒，10060 超时，11001 解析失败）"),
+					(LPCTSTR)m_strServerIP, (LPCTSTR)m_strServerPort, nPErr);
+				AppendLogOutput(sProbe);
+				DebugTrace(W2A(sProbe));
+			}
+		}
+	}
 	BOOL bRegRet = SendInfoToServer.RegisterClientToServer(szComputerID,szClientID,szClientIP,strVer,strOS, pdwOutDevID);
 	USES_CONVERSION;
 	CString sDbg;
@@ -14050,7 +14073,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.3"));
+		SetWindowText(_T("WLServerTest V6.10.4"));
 		return;
 	}
 
@@ -14340,7 +14363,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.3  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.4  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14608,6 +14631,11 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		}
 		else
 		{
+			reply.Set(_T("srv_ip"), m_strServerIP);
+			reply.SetInt(_T("srv_port"), _ttoi(m_strServerPort));
+			reply.SetInt(_T("count"), nCount);
+			reply.Set(_T("prefix"), sPf);
+			reply.Set(_T("start_ip"), sIpR);
 			m_bAgentRegRunning = TRUE;
 			AfxBeginThread(LocalRegProc, this);
 			AgentBanner(_T("注册已启动"));

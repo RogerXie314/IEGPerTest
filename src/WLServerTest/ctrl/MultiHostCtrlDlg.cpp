@@ -250,7 +250,19 @@ void CMultiHostCtrlDlg::OnAddHost()
 
     if (m_pAddCfg == NULL) m_pAddCfg = new CCfgProfileDlg(this);
     m_pAddCfg->m_bAddMode = TRUE;
-    m_pAddCfg->LoadFrom(bHasLast ? sLastCfg : m_defCfg);
+    CfgProfile seed;
+    seed = bHasLast ? sLastCfg : m_defCfg;
+    if (!bHasLast)
+    {
+        CfgProfile fromMain = seed;
+        ReadLocalCfgFromMain(fromMain);          // 平台/日志/心跳/版本取主界面（本机已验证能注册）
+        fromMain.prefix = seed.prefix;
+        fromMain.count = seed.count;
+        fromMain.startIp = seed.startIp;
+        fromMain.startNo = seed.startNo;
+        seed = fromMain;
+    }
+    m_pAddCfg->LoadFrom(seed);
     m_pAddCfg->m_addr = sLastAddr;
     if (m_pAddCfg->DoModal() != IDOK) return;
 
@@ -856,6 +868,15 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
                     bMatch ? _T("一致") : _T("与下发不一致，请核对"));
                 AppendEvent(sEvt);
             }
+        }
+        else if (sStage == _T("register"))
+        {
+            CString sEvt;
+            sEvt.Format(_T("被控端受理注册：将使用平台 %s:%d，%d 台，前缀 %s，起始IP %s（如与本机不同，请核对该行配置）"),
+                (LPCTSTR)pMsg->Get(_T("srv_ip")), pMsg->GetInt(_T("srv_port")),
+                pMsg->GetInt(_T("count")), (LPCTSTR)pMsg->Get(_T("prefix")),
+                (LPCTSTR)pMsg->Get(_T("start_ip")));
+            AppendEvent(sEvt);
         }
         else
         {
