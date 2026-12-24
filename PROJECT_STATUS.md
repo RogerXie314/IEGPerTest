@@ -1,6 +1,6 @@
 # WLServerTest 项目状态文档
 
-> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-12-23（V6.10.0 发布）（**源码目录已从 `external/IEG_Code/code/` 迁出至 `src/`**，编译依赖随迁，`external/` 老树可整体删除；主线仍为 V6.9.2，tag `v6.9.2`）。
+> 本文档用于帮助新协作者快速进入开发状态。最后更新：2026-12-24（V6.10.1）（**源码目录已从 `external/IEG_Code/code/` 迁出至 `src/`**，编译依赖随迁，`external/` 老树可整体删除；主线仍为 V6.9.2，tag `v6.9.2`）。
 
 ---
 
@@ -10,7 +10,7 @@ WLServerTest 是一款 C++ MFC 桌面工具，用于模拟 IEG 终端安全管�
 
 - **仓库**：`https://github.com/RogerXie314/IEGPerTest.git`
 - **当前分支**：主线 `main`（= `fcfee3b`，由 `refactor/scale-2000-per-host` 快进转正；原改造分支保留，工作可继续在其上进行）
-- **当前版本**：`V6.10.0`（= V6.9.0 规模化改造 + V6.9.1 GBK 中文乱码修复与编码守卫 + V6.9.2 主对话框 UI 布局调整与残留控件引用清理）
+- **当前版本**：`V6.10.1`（= V6.10.0 + 配置对话框恢复注册参数 + 添加主机与配置单窗口 + 本机行双向同步；main 保持在 tag `v6.10.0`）
 - **最新 Tag**：`v6.9.2`（旧基线见 `v6.8.1`）
 - **实机状态**：**2000 台模拟上线 + 1000 台×1 条威胁检测（2000 EPS）连续 6 小时稳定运行**（用户用 V6.9.0 验证，2026-11-17）——注册上线与威胁日志路径已实测通过；配置上传路径另有已知失败、24h soak 与平台入库比对待办。
 - **本分支专项文档**：[`docs/改造-单机2000台规模化实施说明.md`](docs/改造-单机2000台规模化实施说明.md)
@@ -276,3 +276,4 @@ python tools/check_version_sync.py 6.9.3
 - `2026-12-04` | 账号: 当前会话 | **清理老树最后 1 个 git 跟踪文件**：`external/IEG_Code/code/bin/Release/x64/WLNetComm.dll`（历史遗留、唯一位于 WLServerTest 之外的跟踪文件）执行 `git rm`；dll 已有本地副本 `src/bin/Release/x64/WLNetComm.dll`（与其他二进制依赖一致，不入库）。此后 git 跟踪的 `external/` 路径为 0，删除 `external/` 目录不会产生任何 git 变更。提交 `6876f3b`，`main` 与 `refactor/scale-2000-per-host` 同步快进，**均未推送远程**（待用户确认后 `git push origin main refactor/scale-2000-per-host`）。影响文件：仅 git 跟踪列表。
 
 - `2026-12-23` | �˺�: ��ǰ�Ự | **���� V6.10.0**����֧ feature/wan-10000-multihost������ ȫ�� 55 ��������Ϊ��־�������ToolLog/ToolLogConfirm�����޸���־�ؼ� ES_READONLY �� ReplaceSel ��Ĭ���֣��� ע����·�����·� count/prefix/start_no/start_ip��Զ�̷�֧�� UpdateData(TRUE) ���ָ�Զ��У�飬ͳ�Ƹġ�����/�ۼơ����������㣻�� ����ͬ�������·�̨������/ʱ������ ע��/����/��־����/��ѹ����ָ���ݵȣ��ظ�ָ��ֻ��ִ already=1�����������񣻢� �޸��������б�־δ��ʼ�������״��·����С��������С���ʵ��ע�� 0/ʧ�� 0���� ���������ĵ������롢�Ƴ�����̨�������ص�ַ/̨���������б��־û���[CtrlHosts]�����б�����ǰ׺/��ʼIP/��ʼ��š�������˫��д�벢�ض�У�飻�� ����ģʽ�ûҲ��롸ֹͣ���񡹣��� 9 ���LogTask ������λ��ɾ�� EPS/QPS/��������򡢡�ѹ�����á�������������ͬ�������Ƴ���ע���飻�� DebugTrace ��� exe Ŀ¼ logs/������/debug.log����־���ܺϲ�Ϊ merged_debug.log���汾���Ĵ�ͬ���� V6.10.0��rc 5 �� + ������洮 2 ������check_version_sync.py 6.10.0 [OK]��exe FileVersion 6.10.0.0������ artifacts/WLServerTest_V6.10.0-���˫ģʽ.zip��34 �ļ���3,312,888 �ֽڣ������� OK������ʵ�����飺�״�ע��/�������������ظ��������������stop �����������������ʼ IP ��Ч��WLC_A2 ǰ׺��ʾ����־ԭ�ġ�
+- `2026-12-24` | 账号: 当前会话 | **发布 V6.10.1（feature/wan-10000-multihost）**：①配置对话框（IDD_CFG_PROFILE）恢复【注册参数】组——前缀/起始编号/起始IP/台数/同时注册，补 5 条 DDX 与 OnOK 校验（台数>0、起始IP a.b.c.d、前缀与平台 Host 非空），本机与被控端均可直接设置；②添加主机与配置合并为单窗口：新增 IDC_CFG_ADDR(60119)/IDC_CFG_ADDR_LBL(60120)/IDC_CFG_ADDR_TIP(60121)/IDC_CFG_TIP(60122)，CCfgProfileDlg 增加 m_bAddMode/m_addr，编辑模式隐藏地址行；OnAddHost 改走同一对话框，取消“先添加再双击配置”两步；③本机行双向同步：新增 RefreshLocalRow/RefreshSegments/ReadLocalCfgFromMain/WriteLocalCfgToMain，定时器 302 由“只同步台数/版本”扩为整行同步，双击本机行以主界面当前值为初值、保存写回主界面并回读；行台数变化后重算 ClientId 段。编译 Release|x64 0 error；实测 15 项（配置对话框控件齐全、添加窗口同含地址与配置、被控端收到 WLAdd_/5 台/起始编号 3/起始 IP 10.9.8.7、本机行随主界面显示 WLAgain_、双击本机行修改后主界面回写 WLBtn_/6/9/10.8.7.6）；check_version_sync 6.10.1 [OK]；交付包 artifacts/WLServerTest_V6.10.1-万点双模式.zip（34 文件 3,315,138 字节）。main 保持 tag v6.10.0，验收后再合。
