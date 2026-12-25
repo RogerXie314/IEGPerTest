@@ -3,6 +3,7 @@
 #include "MultiHostCtrlDlg.h"
 #include "../WLServerTestDlg.h"
 #include "UiTheme.h"
+#include <shellapi.h>   // v36: ShellExecute
 
 #define LocalRowData 0x7FFFFFFF   // 本机行标记
 
@@ -623,13 +624,24 @@ void CMultiHostCtrlDlg::OnCollect()
     }
 }
 
+static size_t sCmdBufLen(const CString& sPy, const CString& sArgs)
+{
+    return (size_t)(sPy.GetLength() + sArgs.GetLength() + 32);
+}
+static void sCmdFill(std::vector<TCHAR>& cmd, LPCTSTR pszExe, const CString& sPy, const CString& sArgs)
+{
+    CString sCmd; sCmd.Format(_T("\"%s\" \"%s\" %s"), pszExe, (LPCTSTR)sPy, (LPCTSTR)sArgs);
+    cmd.assign(sCmd.GetLength() + 1, 0);
+    _tcscpy_s(&cmd[0], cmd.size(), (LPCTSTR)sCmd);
+}
+
 void CMultiHostCtrlDlg::OnExport()
 {
     if (m_nMergedRows <= 0) { AppendEvent(_T("尚无可导出台账，请先点「日志汇总」。")); return; }
 
-    CString sDir = ExeDir() + _T("\\stats");
+    CString sDir = ExeDir() + _T("\stats");
     ::CreateDirectory(sDir, NULL);
-    CString sSum = sDir + _T("\\summary.txt");
+    CString sSum = sDir + _T("\summary.txt");
     FILE* fp = NULL;
     if (_tfopen_s(&fp, sSum, _T("w")) == 0 && fp != NULL)
     {
@@ -642,9 +654,62 @@ void CMultiHostCtrlDlg::OnExport()
         fclose(fp);
     }
 
-    CString sEvt;
-    sEvt.Format(_T("已导出：%s\\merged_stats.csv、summary.txt（xlsx/html 可用 tools\\report_gen.py 生成）"), (LPCTSTR)sDir);
-    AppendEvent(sEvt);
+    // v36: 导出后直接调用 report_gen.py 生成可见报告（xlsx + report.html）并打开
+    CString sPy = ExeDir() + _T("\tools\report_gen.py");
+    if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES) sPy = ExeDir() + _T("\report_gen.py");
+    if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES)
+    {
+        AppendEvent(_T("已导出 merged_stats.csv、summary.txt；未找到 report_gen.py（应随包放在 exe 同级 tools 目录）。"));
+        return;
+    }
+    CString sTgt; GetDlgItemText(IDC_MH_EDIT_TOTAL, sTgt);
+    CString sStats = sDir + _T("\merged_stats.csv");
+    CString sScn   = sDir + _T("\scenario.json");
+    CString sArgs;
+    sArgs.Format(_T("--stats \"%s\" --out \"%s\" --total %d"), (LPCTSTR)sStats, (LPCTSTR)sDir, _ttoi(sTgt));
+    if (::GetFileAttributes(sScn) != INVALID_FILE_ATTRIBUTES)
+        sArgs += CString(_T(" --scenario \"")) + sScn + _T("\"");
+
+    STARTUPINFO si = { sizeof(si) }; si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = { 0 };
+    std::vector<TCHAR> cmd(sCmdBufLen(sPy, sArgs));
+    sCmdFill(cmd, _T("python"), sPy, sArgs);
+    BOOL bRun = ::CreateProcess(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    if (!bRun)
+    {
+        sCmdFill(cmd, _T("py"), sPy, sArgs);
+        bRun = ::CreateProcess(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    }
+    if (!bRun)
+    {
+        CString sF; sF.Format(_T("报告生成失败：无法启动 Python（GetLastError=%lu）；csv/summary 已导出，可手工运行 tools\report_gen.py。"), ::GetLastError());
+        AppendEvent(sF);
+        return;
+    }
+    DWORD dwWait = ::WaitForSingleObject(pi.hProcess, 180000);
+    DWORD dwCode = (DWORD)-1;
+    ::GetExitCodeProcess(pi.hProcess, &dwCode);
+    ::CloseHandle(pi.hThread); ::CloseHandle(pi.hProcess);
+
+    CString sHtml = sDir + _T("\report.html");
+    if (dwWait == WAIT_TIMEOUT)
+    {
+        AppendEvent(_T("报告生成超时（>180 秒）：脚本可能仍在运行，稍后打开 stats\report.html 查看。"));
+        return;
+    }
+    if (::GetFileAttributes(sHtml) != INVALID_FILE_ATTRIBUTES)
+    {
+        CString sEvt;
+        sEvt.Format(_T("报告已生成：%s\report.html 与 性能测试报告_*.xlsx（脚本退出码 %lu），正在打开。"), (LPCTSTR)sDir, dwCode);
+        AppendEvent(sEvt);
+        ::ShellExecute(NULL, _T("open"), sHtml, NULL, NULL, SW_SHOWNORMAL);
+    }
+    else
+    {
+        CString sEvt;
+        sEvt.Format(_T("报告生成失败（脚本退出码 %lu）：请检查 Python/openpyxl 与 stats\merged_stats.csv 行数。"), dwCode);
+        AppendEvent(sEvt);
+    }
 }
 
 CString CMultiHostCtrlDlg::ExeDir()
