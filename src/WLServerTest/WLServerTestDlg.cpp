@@ -9820,6 +9820,17 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 
 {
 	UpdateData(TRUE);   // 控件→成员：用界面当前值，避免沿用 ini/上次的旧端口
+	// v37: 无活动心跳线程时，复位遗留的“已标记发心跳”状态，避免新任务分配到 0 台（注册同时发心跳会置位而无线程）
+	if (::InterlockedCompareExchange(&g_nActiveHbThreads, 0, 0) == 0)
+	{
+		int nReg = (int)g_nTotalRegistered_ClientCount;
+		if (nReg < 0) nReg = 0;
+		for (int n = 0; n < (int)g_vecAllClientObjects.size(); ++n)
+			g_vecAllClientObjects[n].Set_IsSendingHeartBeat(FALSE);
+		g_nHeartBeatSending_ClientCount = 0;
+		g_nHeartBeatNotSending_ClientCount = nReg;
+		DebugTrace("HB STATE RESET: no active HB thread, sending flags cleared");
+	}
 
 
 
@@ -14179,7 +14190,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.12"));
+		SetWindowText(_T("WLServerTest V6.10.13"));
 		return;
 	}
 
@@ -14542,7 +14553,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.12  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.13  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
