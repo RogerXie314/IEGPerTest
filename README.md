@@ -157,7 +157,8 @@ python pack_fix5.py
 - [`docs/archive/项目实施文档.md`](docs/archive/项目实施文档.md) — v3.7.x~v5.8 完整变更记录、协议路由表、调试技巧
 - [`docs/archive/评估-单机2000台终端重构理论可行性.html`](docs/archive/评估-单机2000台终端重构理论可行性.html) — 10000 台目标的瓶颈定位与重构路径
 - [`docs/archive/对比-当前WLServerTest与老工具原型在HB与威胁日志的差异.md`](docs/archive/对比-当前WLServerTest与老工具原型在HB与威胁日志的差异.md) — 与老工具原型 18 项差异表
-- [`docs/经验教训-日志类型实现.md`](docs/经验教训-日志类型实现.md) — 日志类型踩坑总结
+- [`docs/经验教训-日志类型实现.md`](docs/经验教训-日志类型实现.md)
+- [`docs/releases/MILESTONES.md`](docs/releases/MILESTONES.md) — 里程碑 tag 一览（`git tag -l 'milestone/*'`） — 日志类型踩坑总结
 - [`tools/README.md`](tools/README.md) — Python 白名单解析工具（CLI + GUI）
 
 ---
