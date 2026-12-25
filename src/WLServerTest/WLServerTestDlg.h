@@ -460,6 +460,7 @@ public:
 int  GetLocalClientCount();               // 本机台数（主界面注册数量框）
 BOOL StartLocalScene(int nClients);       // 进程内本机起压
 void StopLocalScene();
+void RestoreClientsFromIni();   // v38: 版本切换沿用 ini 恢复已注册客户端
 	void LocalSampleStats();   // 本机台账采样（定时器 103）                    // 进程内本机停止
 void ScheduleLocalScene(int nClients);    // 本机行：5 秒后进程内起压（定时器 102）
 void ApplyLocalServerInfo(LPCTSTR pszIp, int nPort);   // 本机起压前补齐服务器信息

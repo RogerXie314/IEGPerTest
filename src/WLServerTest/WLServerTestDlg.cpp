@@ -1920,6 +1920,13 @@ void CWLServerTestDlg::PrepareVecClients_UpdateControls()
 		// v6.5: restore server-assigned devid from INI
 		DWORD dwSavedDevID = CProfileConfig::GetProfileConfigInstance()->ReadDevID_FromIni(objTmpClient.GetClientID());
 		if (dwSavedDevID != 0) objTmpClient.SetDevID(dwSavedDevID);
+		// v38: 已由 ini 恢复的同 ID 客户端不再重复添加（避免恢复后再注册翻倍）
+		{
+			BOOL bDup = FALSE;
+			for (size_t d = 0; d < g_vecAllClientObjects.size(); ++d)
+				if (g_vecAllClientObjects[d].GetClientID() == objTmpClient.GetClientID()) { bDup = TRUE; break; }
+			if (bDup) { DebugTrace("REG SKIP: client already exists (restored from ini)"); continue; }
+		}
 
 
 
@@ -3574,6 +3581,8 @@ LoadCfgUploadSettingsFromIni();
 		else
 			pCh->SetFont(&m_fontNormal, FALSE);
 	}
+
+	RestoreClientsFromIni();   // v38: 版本切换沿用 ini 的注册信息，直接可开心跳
 
 	return TRUE;  // ???? TRUE
 
@@ -14190,7 +14199,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.13"));
+		SetWindowText(_T("WLServerTest V6.10.14"));
 		return;
 	}
 
@@ -14467,6 +14476,55 @@ void CWLServerTestDlg::RunLocalScene(int)
 }
 
 
+void CWLServerTestDlg::RestoreClientsFromIni()
+{
+	// v38: 版本切换无缝续跑——ini 里有上次注册信息（前缀/起始IP/起始编号/台数），启动时恢复客户端对象与计数，
+	// 使覆盖升级后直接点「开始心跳」即可全部上线，无需重新注册。
+	if (!g_vecAllClientObjects.empty()) return;
+	CProfileConfig* p = CProfileConfig::GetProfileConfigInstance();
+	int nCount = p->ReadTotalClientCount_FromIni();
+	CString sPrefix = p->ReadEachClientIdPrefix_FromIni();
+	CString sStartIp = p->ReadClientStartIp_FromIni();
+	CString sStartNum = p->ReadClientStartNum_FromIni();
+	int nStartNum = _ttoi(sStartNum);
+	if (nCount <= 0 || sPrefix.IsEmpty() || sStartIp.IsEmpty() || nStartNum <= 0) return;
+	int ip0 = 0, ip1 = 0, ip2 = 0, ip3 = 0;
+	if (_stscanf_s(sStartIp, _T("%d.%d.%d.%d"), &ip0, &ip1, &ip2, &ip3) != 4) return;
+	int nRestored = 0;
+	for (int i = 0; i < nCount; ++i)
+	{
+		CString sIdx; sIdx.Format(_T("%04d"), nStartNum + i);
+		CString sId = sPrefix + sIdx;
+		int n3 = (ip3 + i) % 256;
+		int nCarry = (ip3 + i) / 256;
+		int n2 = (ip2 + nCarry) % 256; nCarry = (ip2 + nCarry) / 256;
+		int n1 = (ip1 + nCarry) % 256; nCarry = (ip1 + nCarry) / 256;
+		int n0 = ip0 + nCarry;
+		CString sIp; sIp.Format(_T("%d.%d.%d.%d"), n0, n1, n2, n3);
+		client c(sId, sIp);
+		c.Client_SetComputerID();
+		DWORD dwDev = p->ReadDevID_FromIni(c.GetClientID());
+		if (dwDev != 0) c.SetDevID(dwDev);
+		c.Set_IsSendingHeartBeat(FALSE);
+		g_vecAllClientObjects.push_back(c);
+		g_nTotalRegistered_ClientCount++;
+		g_nHeartBeatNotSending_ClientCount++;
+		g_nMsgLogNotSending_ClientCount++;
+		g_nFileLogNotSending_ClientCount++;
+		++nRestored;
+	}
+	if (nRestored > 0)
+	{
+		CString s; s.Format(_T("已从 ini 恢复 %d 台已注册客户端（%s%04d 起，起始IP %s，累计已注册 %d），可直接「开始心跳」，无需重新注册。"),
+			nRestored, (LPCTSTR)sPrefix, nStartNum, (LPCTSTR)sStartIp, (int)g_nTotalRegistered_ClientCount);
+		AppendLogOutput(s);
+		CStringA saPrefix((LPCTSTR)sPrefix); CStringA saIp((LPCTSTR)sStartIp); CStringA sa;
+		sa.Format("RESTORE FROM INI: %d clients prefix=%s startNo=%d startIp=%s", nRestored, (LPCSTR)saPrefix, nStartNum, (LPCSTR)saIp);
+		DebugTrace(sa);
+	}
+}
+
+
 void CWLServerTestDlg::StopLocalScene()
 {
 	// v36: 场景与本机日志任务分开停——只起日志时 m_bLocalSceneOn 为 FALSE，
@@ -14553,7 +14611,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.13  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.14  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
