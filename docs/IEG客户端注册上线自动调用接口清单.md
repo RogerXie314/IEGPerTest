@@ -129,3 +129,66 @@
 | `engine/SimEngine.java` | 950–957（注册后 `reportOnOnline`）；1005–1025（注册后自动上报）；1362–1405（上线/重连触发） | 触发时机 |
 | `OnlineReportPolicyTest.java` | 27–134 | 断言默认 62 个、候选 78 个、排除集合 |
 | git HEAD | `2ef51cc`（2026-12-25 16:02） | 按真实客户端注册日志补齐 `/getUpgradeVersion.do`、`/upLoadSysLoadFileEX.do` |
+
+## 七、与 WLServerTest 现状比对（2026-12-25）
+
+比对对象：本文 62 个接口 vs 工具源码（`src/WLServerTest/*.cpp|*.h` 与 `policies/*.json`）实际出现的接口路径（含 `src/include/format/commurl.h` 的 URL 常量）。
+
+### 7.1 结论
+
+| 分类 | 数量 | 说明 |
+| --- | --- | --- |
+| 完全一致 | 19 | 路径同名，工具已在发 |
+| 同功能不同路径名 | 6 | 工具沿用旧 IEG 命名，平台是否兼容待确认（风险项） |
+| 尚未实现 | 37 | 工具完全不发 |
+| 工具多出 | 2 | `/USM/clientHeartbeat.do`（HTTP 心跳）与 `/USM/TrustSigner.do`（本文无对应项） |
+
+> 注：本文依据的 `ieg-client` 源码（`C:/work/sasoc/code/sasoc-upgrade/tool/ieg-client`）在本机不存在，未能对客户端侧做二次审计；仅完成文档内部一致性（62 行、类别合计 62）与工具侧比对。
+
+### 7.2 一致（19）
+
+`/Userinfo.do`、`/scanExcludeConfig.do`、`/clientFirewallConfig.do`、`/illegalConnectConfig.do`、`/hotplugDev.do`、`/FileProtectException.do`、`/USBKeyConfig.do`、`/AccessControlConfig.do`、`/AccessControlDomainRule.do`、`/AccessControlObjectRule.do`、`/BaseLineConfig.do`、`/ReportWorkSheet.do`、`/ReportWorkSheetResult.do`、`/hotplugUsbDev.do`、`/ieg/WiFiWhiteList.do`、`/resourceMessage.do`、`/threatdetect.do`、`/virusUpgradeConfig.do`、`/clientRefresh.do`（经 `URL_UPDATESTATUS` 常量发送）。
+
+### 7.3 同功能不同路径（6，需确认平台是否兼容别名）
+
+| 工具实际路径 | 本文路径 | 模块 |
+| --- | --- | --- |
+| `/FileProtectConfig.do` | `/FileProtect.do` | 文件保护 |
+| `/ProcessAuditConfig.do` | `/ProcessAudits.do` | 进程审计 |
+| `/RegProtectConfig.do` | `/RegProtect.do` | 注册表保护 |
+| `/RegProtectException.do` | `/clientSycRegExpRule.do` | 注册表例外 |
+| `/TrustPath.do` | `/trushPathCfg.do` | 信任路径 |
+| `/TrustProcess.do` | `/trushProcessCfg.do` | 信任进程 |
+
+另：`/TrustSigner.do`（信任签名）在本文 62 中无对应项，属工具多出还是本文漏列，需与客户端研发确认。
+
+### 7.4 尚未实现（37，按类别）
+
+- 网络防护（1）：`/clientNetServerConfig.do`
+- 病毒勒索防护（7）：`/clientScanConfig.do`、`/virusProtect.do`、`/clientSuspiciousFiles.do`、`/quarantine.do`、`/ieg/ransonwareDetect.do`、`/clientScanStatus.do`、`/presetWhitelist.do`
+- 安全检测资产（2）：`/safeReportMessage.do`、`/clientLoginAssets.do`
+- 安全基线（2）：`/BaseLineServiceManager.do`、`/BaseLinePortManager.do`
+- 审计日志（5）：`/auditClientLogin.do`、`/auditUserOperateLog.do`、`/modifySysUsers.do`、`/clientNetServerLog.do`、`/auditKernelLog.do`
+- 系统信息（1）：`/clientSystemInfo.do`
+- 远程登录（1）：`/remoteLoginPolicy.do`
+- 日志规格（2）：`/clientLogPolicy.do`、`/LogServerConfig.do`
+- 通用配置（2）：`/clientCommonConfig.do`、`/ClientIEGUserPasswordExpiration.do`
+- 系统加固（1）：`/ieg/systemProtect.do`
+- 病毒扫描（3）：`/virusScan.do`、`/syncVirusDetail.do`、`/SyncVirusNum.do`
+- 版本升级（1）：`/getUpgradeVersion.do`
+- 文件上传（1）：`/upLoadSysLoadFileEX.do`
+- 数据保护（3）：`/ieg/dataProtect.do`、`/ieg/dataBackup.do`、`/ieg/dataBackupLog.do`
+- 无线网络（1）：`/ieg/WiFiScan.do`
+- 远程运维（3）：`/ieg/remoteOM.do`、`/ieg/rpc/remoteConnReq.do`、`/ieg/rpc/remoteShutdown.do`
+- 应用商店（1）：`/clientSafetyAppStat.do`
+
+### 7.5 工具多出（2）
+
+- `/USM/clientHeartbeat.do`：工具用于 Linux HTTPS 心跳；本文口径为 TCP 长连接心跳（第四节已注明），HTTP 心跳是否真实存在待与客户端确认。
+- `/USM/TrustSigner.do`：见 7.3 末注。
+
+### 7.6 建议优先级
+
+1. **先确认 6 个别名路径**（文件保护/进程审计/注册表/信任区）：若平台不认旧名，这 6 个模块的配置上传等于无效，压测数据会缺 6 类策略。
+2. 病毒勒索防护 7 项与审计日志 5 项是平台侧最易观测的入库数据，建议次优先补齐。
+3. 版本升级/文件上传/远程运维类对压测保真度影响小，可按需补。
