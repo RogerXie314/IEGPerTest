@@ -78,7 +78,7 @@ python tools/check_version_sync.py 6.10.14
 ## 文档
 
 - [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — 接手必读：当前基线、目录结构、版本号规范、编码铁律、线程安全约定、变更日志
-- [`待实现清单.md`](待实现清单.md) — TD-001 ~ TD-009（含 TD-007 配置落地、TD-008 诊断日志、TD-009 交付节奏）
+- [`待实现清单.md`](待实现清单.md) — TD-001 ~ TD-012（TD-003 已并入 TD-002、TD-007 已并入 TD-005；TD-010~012 为接口缺口补齐）
 - [`docs/IEG客户端注册上线自动调用接口清单.md`](docs/IEG客户端注册上线自动调用接口清单.md) — 真实客户端注册/上线自动调用的 62 个接口，及与工具的比对结果
 - [`docs/releases/MILESTONES.md`](docs/releases/MILESTONES.md) — 里程碑 tag 一览与已清理 tag 对照
 - [`docs/经验教训-日志类型实现.md`](docs/经验教训-日志类型实现.md) — 日志类型踩坑总结
