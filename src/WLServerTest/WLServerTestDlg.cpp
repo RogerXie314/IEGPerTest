@@ -14143,7 +14143,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.8"));
+		SetWindowText(_T("WLServerTest V6.10.9"));
 		return;
 	}
 
@@ -14422,11 +14422,19 @@ void CWLServerTestDlg::RunLocalScene(int)
 
 void CWLServerTestDlg::StopLocalScene()
 {
-	if (!m_bLocalSceneOn) return;
-	KillTimer(103);
-	OnBnClickedHbStop();
-	::InterlockedExchange(&m_bAgentRunning, 0);
-	m_bLocalSceneOn = FALSE;
+	// v36: 场景与本机日志任务分开停——只起日志时 m_bLocalSceneOn 为 FALSE，
+	// 旧代码的单门控会让停止请求整体失效，本机日志任务因此停不下来。
+	if (m_bLocalSceneOn)
+	{
+		KillTimer(103);
+		OnBnClickedHbStop();
+		::InterlockedExchange(&m_bAgentRunning, 0);
+		m_bLocalSceneOn = FALSE;
+	}
+	if (m_bLocalLogRunning)
+	{
+		OnBnClickedLogStop();
+	}
 }
 
 
@@ -14498,7 +14506,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.8  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.9  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
