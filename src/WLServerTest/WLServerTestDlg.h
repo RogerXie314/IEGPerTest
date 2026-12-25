@@ -442,6 +442,9 @@ BOOL            m_bLocalLogRunning;   // v35: 本机日志任务运行中
 	CMultiHostCtrlDlg* m_pCtrlDlg;   // 非模态主控界面
 int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
 	int  m_nSceneHbPending;
+	int  m_nSceneWaitTicks;
+	int  m_nSceneStallTicks;
+	int  m_nSceneLastAvail;
 	BOOL StartSceneCore(int nClients, int nIntervalMs);
 	BOOL StartSceneAfterRegister(int nClients);
 	afx_msg LRESULT OnAgentStartRemote(WPARAM wParam, LPARAM lParam);

@@ -350,6 +350,7 @@ static std::vector<int> g_vecPolicyFetchQueue;
 static volatile LONG g_nPolicyWorkerStarted = 0;
 static volatile BOOL g_bPolicyWorkerStop = FALSE;
 
+namespace { void DebugTrace(const char* szMsg); }
 unsigned int ThreadFunc_PolicyFetchWorker(LPVOID)
 {
     while (!g_bPolicyWorkerStop)
@@ -370,6 +371,7 @@ unsigned int ThreadFunc_PolicyFetchWorker(LPVOID)
                 ::InterlockedIncrement64(&g_nPolicyAckOk64);   // v35
             else
                 WriteWarn(_T("ST:Async policy fetch failed. Client index:%d"), nClientIndex);
+                { CStringA sa; sa.Format("POLICY fetch FAIL client=%d", nClientIndex); DebugTrace(sa); }
         }
     }
     return 0;
@@ -626,6 +628,7 @@ END_MESSAGE_MAP()
 namespace {
 	void DebugTrace(const char* szMsg) {
 		// v22: land debug log under <exe>\logs\<host>\debug.log so it can be collected
+		if (!g_bEnableDebugOutput) return;   // v36: 受「Debug日志」勾选控制
 		char szDbgPath[MAX_PATH] = { 0 };
 		::GetModuleFileNameA(NULL, szDbgPath, MAX_PATH);
 		char* pSlash = strrchr(szDbgPath, '\\');
@@ -2136,6 +2139,11 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_bLocalSceneOn = FALSE;
 	m_nLocalPendingCount = 0;
 	m_nSceneHbPending = 0;
+	m_nSceneWaitTicks = 0;
+	m_nSceneStallTicks = 0;
+	m_nSceneLastAvail = -1;
+	CheckDlgButton(IDC_CHECK_DEBUG, BST_CHECKED);   // v36: Debug 日志默认勾选
+	g_bEnableDebugOutput = TRUE;
 	m_bAgentRunning  = 0;
 	m_bAgentRegRunning = FALSE;
 	m_bAgentHbRunning  = FALSE;
@@ -10351,6 +10359,7 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 					(LPCTSTR)g_WLServerTestDlg->m_strServerIP,
 					(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB);
 				g_WLServerTestDlg->AppendLogOutput(sHbStart);
+				{ USES_CONVERSION; DebugTrace(W2A(sHbStart)); }
 			}
 		}
 		InterlockedIncrement(&g_nActiveHbThreads); // v16: track thread count
@@ -13847,10 +13856,26 @@ void CWLServerTestDlg::OnTimer(UINT_PTR nIDEvent)
 	if (nIDEvent == 104)
 	{
 		if (m_bRegisterSameTime_Now) return;   // 注册仍在进行
-		KillTimer(104);
 		int n = m_nSceneHbPending;
-		m_nSceneHbPending = 0;
-		if (n > 0) StartSceneAfterRegister(n);
+		if (n > 0)
+		{
+			int nAvail = (int)g_nHeartBeatNotSending_ClientCount;
+			// v36: 注册标志已落但回执未齐时继续等，避免只按已注册的一部分起心跳（30 台只起 20 台）
+			if (nAvail < n && m_nSceneWaitTicks < 120)
+			{
+				if (nAvail == m_nSceneLastAvail) ++m_nSceneStallTicks;
+				else { m_nSceneLastAvail = nAvail; m_nSceneStallTicks = 0; }
+				++m_nSceneWaitTicks;
+				if (m_nSceneStallTicks < 6)   // 3 秒无新增则按现有可用数起压
+				{
+					SetTimer(104, 500, NULL);
+					return;
+				}
+			}
+			KillTimer(104);
+			m_nSceneHbPending = 0;
+			StartSceneAfterRegister(n);
+		}
 		return;
 	}
 	if (nIDEvent == 101) { KillTimer(101); OnAgentArmed(); return; }
@@ -14154,7 +14179,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.11"));
+		SetWindowText(_T("WLServerTest V6.10.12"));
 		return;
 	}
 
@@ -14517,7 +14542,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.11  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.12  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14712,6 +14737,8 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		}
 		CheckDlgButton(IDC_OPT_REGISTER_SAMETIME, pMsg->GetInt(_T("reg_same")) ? BST_CHECKED : BST_UNCHECKED);
 		CheckDlgButton(IDC_CHECK_POLICY_RECV, pMsg->GetInt(_T("policy_recv"), 0) ? BST_CHECKED : BST_UNCHECKED);   // v35
+		{ USES_CONVERSION; CStringA sVerA((LPCTSTR)sVer); CStringA sa; sa.Format("APPLY_CONFIG count=%d ver=%s policy_recv=%d hb_ms=%d",
+			pMsg->GetInt(_T("count"), 0), (LPCSTR)sVerA, pMsg->GetInt(_T("policy_recv"), 0), pMsg->GetInt(_T("hb_ms"), 0)); DebugTrace(sa); }
 		int nHbMs = pMsg->GetInt(_T("hb_ms"), 0);
 		if (nHbMs > 0) { s.Format(_T("%d"), nHbMs); m_editHbInterval.SetWindowText(s); }
 		int nHbMin = pMsg->GetInt(_T("hb_min"), 0);
@@ -14988,6 +15015,9 @@ BOOL CWLServerTestDlg::StartSceneCore(int nClients, int nIntervalMs)
 	}
 
 	m_nSceneHbPending = nClients;
+	m_nSceneWaitTicks = 0;
+	m_nSceneStallTicks = 0;
+	m_nSceneLastAvail = -1;
 	if (m_bRegisterSameTime_Now)
 	{
 		// 并发池注册是异步的：等注册结束再点「开始心跳」，否则没有可发心跳的客户端
