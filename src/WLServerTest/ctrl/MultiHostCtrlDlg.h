@@ -4,6 +4,9 @@
 #include "CtrlProtocol.h"
 #include "ControlClient.h"
 #include "CfgProfileDlg.h"
+
+extern volatile LONG64 g_nPolicyRecv64;   // v35
+extern volatile LONG64 g_nPolicyAckOk64;  // v35
 #include <vector>
 
 class CMultiHostCtrlDlg : public CDialog
@@ -70,7 +73,8 @@ private:
     struct HostStat
     {
         int online, target, regOk, regThis, hbSent, hbAck, cfgSent, cfgOk, cfgFail, cfgPartial, logSent, fileSent;
-        HostStat() : online(0), target(0), regOk(0), regThis(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0) {}
+        int policyRecv, policyAck;   // v35: 策略接收/回执成功
+        HostStat() : online(0), target(0), regOk(0), regThis(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0), policyRecv(0), policyAck(0) {}
     };
     std::map<int, HostStat> m_hostStats;
     int m_nPhase;
@@ -85,7 +89,6 @@ private:
     bool WantLocalRow();               // v27: 本机行是否勾选
     int  CountChecked();               // v27: 已勾选远程主机数
     void SetAllChecked();              // v27: 默认全选
-    afx_msg void OnSyncNow();          // v27: 「同步」= 下发配置 + 读状态
     void MergeLocalStats();
     int m_nLocalPending;
 };

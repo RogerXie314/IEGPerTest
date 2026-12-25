@@ -29,8 +29,7 @@ BEGIN_MESSAGE_MAP(CMultiHostCtrlDlg, CDialog)
     ON_BN_CLICKED(IDC_MH_BTN_COLLECT,  &CMultiHostCtrlDlg::OnCollect)
     ON_BN_CLICKED(IDC_MH_BTN_EXPORT,   &CMultiHostCtrlDlg::OnExport)
     ON_BN_CLICKED(IDC_MH_BTN_UPLOADCFG, &CMultiHostCtrlDlg::OnUploadCfg)
-    ON_BN_CLICKED(IDC_MH_BTN_CFGPROFILE, &CMultiHostCtrlDlg::OnSyncNow)
-    ON_BN_CLICKED(IDC_MH_BTN_REG, &CMultiHostCtrlDlg::OnRegisterAll)
+        ON_BN_CLICKED(IDC_MH_BTN_REG, &CMultiHostCtrlDlg::OnRegisterAll)
     ON_BN_CLICKED(IDC_MH_BTN_HB, &CMultiHostCtrlDlg::OnHeartbeatAll)
     ON_BN_CLICKED(IDC_MH_BTN_PHASE, &CMultiHostCtrlDlg::OnNextPhase)
     ON_BN_CLICKED(IDC_MH_BTN_LOGTASK, &CMultiHostCtrlDlg::OnLogTask)
@@ -79,7 +78,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     sTitle.Format(_T("万点压测控制台 - 主控端  控制端口 %d"), g_nCtrlPort);
     SetWindowText(sTitle);
 
-    AppendEvent(_T("控制台就绪。建议顺序：1 压测配置 → 2 添加主机 → 3 全部预检 → 4 下发场景 → 5 日志任务 → 6 日志汇总 → 7 输出报告。"));
+    AppendEvent(_T("控制台就绪。建议顺序：1 压测配置 → 2 添加主机 → 3 同步建连 → 4 下发场景 → 5 日志任务 → 6 日志汇总 → 7 输出报告。"));
     return TRUE;
 }
 
@@ -106,6 +105,10 @@ void CMultiHostCtrlDlg::OnCancel()
     DestroyWindow();
 }
 
+static int ParseCntOf(const CString& s) { int p = s.Find(_T('/')); return p >= 0 ? _ttoi(s.Left(p)) : _ttoi(s); }
+static int ParseOnlineOf(const CString& s) { int p = s.Find(_T('/')); return p >= 0 ? _ttoi(s.Mid(p + 1)) : 0; }
+static CString MakeCntOnline(int nCnt, int nOnline) { CString s; s.Format(_T("%d/%d"), nCnt, nOnline); return s; }
+
 void CMultiHostCtrlDlg::SetupList()
 {
     m_lstHosts.SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_CHECKBOXES);
@@ -117,31 +120,28 @@ void CMultiHostCtrlDlg::SetupList()
     m_lstHosts.InsertColumn(4,  _T("起始IP"), LVCFMT_LEFT, 96);
     m_lstHosts.InsertColumn(5,  _T("起始编号"), LVCFMT_RIGHT, 60);
     m_lstHosts.InsertColumn(6,  _T("平台IP"), LVCFMT_LEFT, 110);
-    m_lstHosts.InsertColumn(7,  _T("台数"), LVCFMT_RIGHT, 50);
-    m_lstHosts.InsertColumn(8,  _T("在线"), LVCFMT_RIGHT, 50);
-    m_lstHosts.InsertColumn(9,  _T("注册版本"), LVCFMT_LEFT, 100);
-    m_lstHosts.InsertColumn(10, _T("最后活动"), LVCFMT_LEFT, 70);
-    m_lstHosts.InsertColumn(11, _T("已注册 本次/累计"), LVCFMT_RIGHT, 108);
-    m_lstHosts.InsertColumn(12, _T("任务"), LVCFMT_LEFT, 140);
+    m_lstHosts.InsertColumn(7,  _T("台数/在线"), LVCFMT_RIGHT, 70);
+    m_lstHosts.InsertColumn(8,  _T("注册版本"), LVCFMT_LEFT, 100);
+    m_lstHosts.InsertColumn(9,  _T("最后活动"), LVCFMT_LEFT, 70);
+    m_lstHosts.InsertColumn(10, _T("已注册 本次/累计"), LVCFMT_RIGHT, 108);
+    m_lstHosts.InsertColumn(11, _T("任务"), LVCFMT_LEFT, 140);
 }
 
 void CMultiHostCtrlDlg::InsertLocalRow()
 {
     int nRow = m_lstHosts.InsertItem(0, _T("本机"));
-    CString sCnt; sCnt.Format(_T("%d"), GetLocalCount());
     m_lstHosts.SetItemText(nRow, 1, _T("127.0.0.1"));
-    m_lstHosts.SetItemText(nRow, 7, sCnt);
-    m_lstHosts.SetItemText(nRow, 8, _T("0"));
+    m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(GetLocalCount(), (int)g_nHeartBeatSending_ClientCount));   // v35: 台数/在线合并
     m_lstHosts.SetItemText(nRow, 2, _T("本机就绪"));
-    m_lstHosts.SetItemText(nRow, 10, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
-    m_lstHosts.SetItemText(nRow, 9, GetLocalVersion());
+    m_lstHosts.SetItemText(nRow, 9, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
+    m_lstHosts.SetItemText(nRow, 8, GetLocalVersion());
     {
         CfgProfile cur = m_localCfg;
         ReadLocalCfgFromMain(cur);
         m_localCfg = cur;
-        CString sPlat; sPlat.Format(_T("%s:%d"), (LPCTSTR)cur.srvIp, cur.srvPort);
+        CString sPlat = cur.srvIp;   // v35: 本机行平台IP只显示IP
         m_lstHosts.SetItemText(nRow, 6, sPlat);         // v30: 平台IP 真实值
-        m_lstHosts.SetItemText(nRow, 12, _T("待命"));    // v30: 任务
+        m_lstHosts.SetItemText(nRow, 11, _T("待命"));    // v35: 任务
         m_lstHosts.SetItemText(nRow, 3, cur.prefix);
         m_lstHosts.SetItemText(nRow, 4, cur.startIp);
         CString sSn; sSn.Format(_T("%d"), cur.startNo);
@@ -211,7 +211,7 @@ void CMultiHostCtrlDlg::RefreshSummary()
     int nTarget = _ttoi(sTgt);
     int nOnline = 0;
     for (int i = 0; i < m_lstHosts.GetItemCount(); ++i)
-        nOnline += _ttoi(m_lstHosts.GetItemText(i, 8));
+        nOnline += ParseOnlineOf(m_lstHosts.GetItemText(i, 7));   // v35
 
     CString s1, s2;
     s1.Format(_T("在线/目标 %d/%d"), nOnline, nTarget);
@@ -224,14 +224,16 @@ void CMultiHostCtrlDlg::RefreshKpi()
 {
     // v34: 在线/目标与在线率由 RefreshSummary 统一口径；
     //      心跳应答率、配置就绪度无可靠态势数据源，已去掉；只保留日志/文件累计。
-    int nLog = 0, nFile = 0;
+    int nLog = 0, nFile = 0, nPR = (int)g_nPolicyRecv64, nPA = (int)g_nPolicyAckOk64;   // v35
     for (std::map<int, HostStat>::iterator it = m_hostStats.begin(); it != m_hostStats.end(); ++it)
     {
         nLog  += it->second.logSent; nFile += it->second.fileSent;
+        nPR   += it->second.policyRecv; nPA += it->second.policyAck;
     }
     CString s;
     s.Format(_T("日志累计 %d"), nLog);  SetDlgItemText(IDC_MH_KPI3, s);
     s.Format(_T("文件累计 %d"), nFile); SetDlgItemText(IDC_MH_KPI4, s);
+    s.Format(_T("策略接收 %d/回执 %d"), nPR, nPA); SetDlgItemText(IDC_MH_KPI5, s);   // v35
 }
 
 void CMultiHostCtrlDlg::OnAddHost()
@@ -298,15 +300,14 @@ void CMultiHostCtrlDlg::OnAddHost()
     // v34: 端口不再占列，改存 CfgProfile.ctrlPort
     cfg.ctrlPort = nPort;
     CString sTmp; sTmp.Format(_T("%d"), nTotal);
-    m_lstHosts.SetItemText(nRow, 7, sTmp);
-    m_lstHosts.SetItemText(nRow, 8, _T("0"));
+    m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(_ttoi(sTmp), 0));   // v35
     m_lstHosts.SetItemText(nRow, 2, _T("未连接"));
-    m_lstHosts.SetItemText(nRow, 9, cfg.version);
+    m_lstHosts.SetItemText(nRow, 8, cfg.version);
     {
         CString sPlat; sPlat.Format(_T("%s:%d"), (LPCTSTR)cfg.srvIp, cfg.srvPort);
         m_lstHosts.SetItemText(nRow, 6, sPlat);          // v30: 平台IP
     }
-    m_lstHosts.SetItemText(nRow, 12, _T("待命"));         // v30: 任务
+    m_lstHosts.SetItemText(nRow, 11, _T("待命"));         // v35: 任务
     m_lstHosts.SetItemText(nRow, 3, cfg.prefix);
     m_lstHosts.SetItemText(nRow, 4, cfg.startIp);
     {
@@ -317,7 +318,7 @@ void CMultiHostCtrlDlg::OnAddHost()
     m_lstHosts.SetCheck(nRow, TRUE);
     RowCfg(nRow) = cfg;
 
-    // 添加即自动连接并下发配置（预检口径：连接 + 下发 + 回执核对）
+    // 添加即自动连接并下发配置（同步建连口径：连接 + 下发 + 回执核对）
     while ((int)m_clients.size() <= nRow) m_clients.push_back(NULL);
     if (m_clients[nRow]) { m_clients[nRow]->Disconnect(); delete m_clients[nRow]; }
     m_clients[nRow] = new CControlClient();
@@ -365,7 +366,7 @@ void CMultiHostCtrlDlg::OnPrecheck()
     if (nCount == 0) { AppendEvent(_T("主机表为空，先添加主机。")); return; }
     if (CountChecked() == 0 && !WantLocalRow())
     {
-        AppendEvent(_T("没有勾选任何主机：请先勾选需要预检的行（本机行勾选后参与本机动作）。"));
+        AppendEvent(_T("没有勾选任何主机：请先勾选需要同步建连的行（本机行勾选后参与本机动作）。"));
         return;
     }
 
@@ -376,9 +377,8 @@ void CMultiHostCtrlDlg::OnPrecheck()
         if (m_lstHosts.GetItemData(i) == LocalRowData)
         {
             int nLoc = GetLocalCount();
-            CString sLoc; sLoc.Format(_T("%d"), nLoc);
-            m_lstHosts.SetItemText(i, 7, sLoc);
-            m_lstHosts.SetItemText(i, 9, GetLocalVersion());
+            m_lstHosts.SetItemText(i, 7, MakeCntOnline(nLoc, ParseOnlineOf(m_lstHosts.GetItemText(i, 7))));   // v35
+            m_lstHosts.SetItemText(i, 8, GetLocalVersion());
             if (!WantLocalRow()) m_lstHosts.SetItemText(i, 2, _T("未勾选跳过"));
             else m_lstHosts.SetItemText(i, 2, nLoc > 0 ? _T("本机就绪") : _T("本机无台数"));
             continue;
@@ -401,7 +401,7 @@ void CMultiHostCtrlDlg::OnPrecheck()
         }
         SendApplyConfig(i);
     }
-    AppendEvent(_T("预检：仅对勾选主机执行（连接 + 配置下发 + 回执核对）。"));
+    AppendEvent(_T("同步建连：仅对勾选主机执行（连接 + 配置下发 + 回执核对）。"));
     int nConn = 0, nFail = 0, nSkip = 0;
     for (int i = 0; i < nCount; ++i)
     {
@@ -413,9 +413,9 @@ void CMultiHostCtrlDlg::OnPrecheck()
     int nLocCnt = GetLocalCount();
     CString sSum;
     if (WantLocalRow() && nLocCnt > 0)
-        sSum.Format(_T("预检完成：%d 台远程已连接并下发配置，%d 台未连接，%d 台未勾选；本机 %d 台（进程内）。"), nConn, nFail, nSkip, nLocCnt);
+        sSum.Format(_T("同步建连完成：%d 台远程已连接并下发配置，%d 台未连接，%d 台未勾选；本机 %d 台（进程内）。"), nConn, nFail, nSkip, nLocCnt);
     else
-        sSum.Format(_T("预检完成：%d 台远程已连接并下发配置，%d 台未连接，%d 台未勾选；本机未勾选。"), nConn, nFail, nSkip);
+        sSum.Format(_T("同步建连完成：%d 台远程已连接并下发配置，%d 台未连接，%d 台未勾选；本机未勾选。"), nConn, nFail, nSkip);
     AppendEvent(sSum);
     RefreshLocalRow();
     RefreshSummary();
@@ -430,7 +430,7 @@ void CMultiHostCtrlDlg::OnSetScenario()
     if (nRowCount == 0) { AppendEvent(_T("主机表为空，先添加主机。")); return; }
     if ((int)m_clients.size() < nRowCount)
     {
-        AppendEvent(_T("请先执行「全部预检」，建立连接后再下发场景。"));
+        AppendEvent(_T("请先执行「同步建连」，建立连接后再下发场景。"));
         return;
     }
 
@@ -678,7 +678,8 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
         st.cfgFail    = pMsg->GetInt(_T("cfg_fail"));
         st.logSent  = pMsg->GetInt(_T("log_sent"));
         st.fileSent = pMsg->GetInt(_T("file_sent"));
-        if (nRow >= 0)
+        st.policyRecv = (int)pMsg->GetInt64(_T("policy_recv"), 0);   // v35
+        st.policyAck  = (int)pMsg->GetInt64(_T("policy_ack"), 0);        if (nRow >= 0)
         {
             st.target = _ttoi(m_lstHosts.GetItemText(nRow, 7));
             bool bFirst = (m_hostStats.find(nRow) == m_hostStats.end());
@@ -695,18 +696,17 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
                     (LPCTSTR)pMsg->Get(_T("task"), _T("-")));
                 AppendEvent(sEvt);
             }
-            CString sOnline; sOnline.Format(_T("%d"), st.online);
-            m_lstHosts.SetItemText(nRow, 8, sOnline);
+            m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(st.target, st.online));   // v35: 台数/在线
             CString sPrev = m_lstHosts.GetItemText(nRow, 2);
             CString sState = _T("已连接");
             if (st.cfgFail > 0) sState = (st.cfgOk > 0) ? _T("部分成功") : _T("上传失败");
             else if (sPrev == _T("配置就绪") || sPrev == _T("配置不一致") || sPrev == _T("配置下发中")) sState = sPrev;
             m_lstHosts.SetItemText(nRow, 2, sState);
-            m_lstHosts.SetItemText(nRow, 10, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
+            m_lstHosts.SetItemText(nRow, 9, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
             CString sRegCol; sRegCol.Format(_T("%d/%d"), pMsg->GetInt(_T("reg_this")), pMsg->GetInt(_T("reg_ok")));
-            m_lstHosts.SetItemText(nRow, 11, sRegCol);
+            m_lstHosts.SetItemText(nRow, 10, sRegCol);
             m_lstHosts.SetItemText(nRow, 6, pMsg->Get(_T("plat")));
-            m_lstHosts.SetItemText(nRow, 12, pMsg->Get(_T("task")));
+            m_lstHosts.SetItemText(nRow, 11, pMsg->Get(_T("task")));
         }
         RefreshKpi();
         delete pMsg;
@@ -818,7 +818,7 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
             {   // v30: 任务列反映当前任务
                 CControlClient* pCli = (CControlClient*)wParam;
                 for (size_t i = 0; i < m_clients.size(); ++i)
-                    if (m_clients[i] == pCli) { m_lstHosts.SetItemText((int)i, 12, _T("注册中")); break; }
+                    if (m_clients[i] == pCli) { m_lstHosts.SetItemText((int)i, 11, _T("注册中")); break; }
             }
             CString sEvt;
             sEvt.Format(_T("被控端受理注册：将使用平台 %s:%d，%d 台，前缀 %s，起始IP %s（如与本机不同，请核对该行配置）"),
@@ -833,7 +833,7 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
             {   // v30: 任务列反映日志任务
                 CControlClient* pCli = (CControlClient*)wParam;
                 for (size_t i = 0; i < m_clients.size(); ++i)
-                    if (m_clients[i] == pCli) { m_lstHosts.SetItemText((int)i, 12, _T("日志任务")); break; }
+                    if (m_clients[i] == pCli) { m_lstHosts.SetItemText((int)i, 11, _T("日志任务")); break; }
             }
             CString sEvt;
             sEvt.Format(_T("收到回执：%s"), (LPCTSTR)sStage);
@@ -894,8 +894,8 @@ void CMultiHostCtrlDlg::OnCfgProfile()
         target.count, (LPCTSTR)target.version, (LPCTSTR)target.startIp, target.startNo);
     AppendEvent(s);
     CString sCnt; sCnt.Format(_T("%d"), target.count);
-    m_lstHosts.SetItemText(nRow, 7, sCnt);
-    m_lstHosts.SetItemText(nRow, 9, target.version);
+    m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(_ttoi(sCnt), ParseOnlineOf(m_lstHosts.GetItemText(nRow, 7))));   // v35
+    m_lstHosts.SetItemText(nRow, 8, target.version);
     CString sPlat; sPlat.Format(_T("%s:%d"), (LPCTSTR)target.srvIp, target.srvPort);
     m_lstHosts.SetItemText(nRow, 6, sPlat);
     m_lstHosts.SetItemText(nRow, 3, target.prefix);
@@ -907,7 +907,7 @@ void CMultiHostCtrlDlg::OnCfgProfile()
         SendApplyConfig(nRow);
         AppendEvent(_T("已按该主机配置立即下发（其余行配置彼此独立）。"));
     }
-    else AppendEvent(_T("该主机未连接：配置已保存，点「同步」或「全部预检」连接后按本行配置下发。"));
+    else AppendEvent(_T("该主机未连接：配置已保存，点「同步建连」连接后按本行配置下发。"));
     SaveHosts();   // v33: 编辑即落盘
 }
 
@@ -1016,12 +1016,11 @@ void CMultiHostCtrlDlg::LoadHosts()
         else              sRole.Format(_T("N%02d"), nRemote + 1);
         m_lstHosts.InsertItem(nRow, sRole);
         m_lstHosts.SetItemText(nRow, 1, sIp);
-        m_lstHosts.SetItemText(nRow, 7, a[2]);
-        m_lstHosts.SetItemText(nRow, 8, _T("0"));
+        m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(_ttoi(a[2]), 0));   // v35
         m_lstHosts.SetItemText(nRow, 2, _T("连接中…"));   // v30: 恢复后自动重连，不再停在“未连接（已恢复）”
-        m_lstHosts.SetItemText(nRow, 9, a[6]);
+        m_lstHosts.SetItemText(nRow, 8, a[6]);
         m_lstHosts.SetItemText(nRow, 6, _T("-"));        // 平台IP 待 status 回填
-        m_lstHosts.SetItemText(nRow, 12, _T("待命"));     // 任务
+        m_lstHosts.SetItemText(nRow, 11, _T("待命"));     // v35: 任务
         m_lstHosts.SetItemData(nRow, nRow);
 
         CfgProfile& c = RowCfg(nRow);
@@ -1056,7 +1055,7 @@ void CMultiHostCtrlDlg::LoadHosts()
     {
         SetTimer(300, 300, NULL);   // v30: 交给既有重连逻辑自动连接并按行下发配置
         CString sEvt;
-        sEvt.Format(_T("已恢复上次添加的 %d 台被控端，正在自动重连（无需再点预检）。"), nRestored);
+        sEvt.Format(_T("已恢复上次添加的 %d 台被控端，正在自动重连（无需再点同步建连）。"), nRestored);
         AppendEvent(sEvt);
     }
 }
@@ -1152,6 +1151,8 @@ void CMultiHostCtrlDlg::SendApplyConfig(int nRow)
     msg.SetInt(_T("count"), nHost);
     msg.Set(_T("version"), c.version);
     msg.SetInt(_T("reg_same"), c.same ? 1 : 0);
+	// v35: 策略接收勾选随配置下发
+	msg.SetInt(_T("policy_recv"), (GetParent()->IsDlgButtonChecked(IDC_CHECK_POLICY_RECV) == BST_CHECKED) ? 1 : 0);
     msg.SetInt(_T("hb_ms"), c.hbInterval);
     msg.SetInt(_T("hb_min"), c.hbMinutes);
         msg.Set(_T("srv_ip"), c.srvIp);      // 心跳只带平台 IP；心跳端口(4575)为平台独立配置，不随注册端口下发
@@ -1354,23 +1355,22 @@ void CMultiHostCtrlDlg::RefreshLocalRow()
         m_localCfg = cur;
 
         CString s;
-        s.Format(_T("%d"), cur.count);
-        if (m_lstHosts.GetItemText(i, 7) != s) m_lstHosts.SetItemText(i, 7, s);
-        if (m_lstHosts.GetItemText(i, 9) != cur.version) m_lstHosts.SetItemText(i, 9, cur.version);
+        CString sMerged = MakeCntOnline(cur.count, ParseOnlineOf(m_lstHosts.GetItemText(i, 7)));   // v35
+        if (m_lstHosts.GetItemText(i, 7) != sMerged) m_lstHosts.SetItemText(i, 7, sMerged);
+        if (m_lstHosts.GetItemText(i, 8) != cur.version) m_lstHosts.SetItemText(i, 8, cur.version);
         if (m_lstHosts.GetItemText(i, 3) != cur.prefix) m_lstHosts.SetItemText(i, 3, cur.prefix);
         if (m_lstHosts.GetItemText(i, 4) != cur.startIp) m_lstHosts.SetItemText(i, 4, cur.startIp);
         s.Format(_T("%d"), cur.startNo);
         if (m_lstHosts.GetItemText(i, 5) != s) m_lstHosts.SetItemText(i, 5, s);
-        CString sPlat; sPlat.Format(_T("%s:%d"), (LPCTSTR)cur.srvIp, cur.srvPort);
+        CString sPlat = cur.srvIp;   // v35: 本机行平台IP只显示IP
         if (m_lstHosts.GetItemText(i, 6) != sPlat) m_lstHosts.SetItemText(i, 6, sPlat);
-        // v34: 本机行在线列=本进程在发心跳的客户端数，参与 KPI 在线合计
-        CString sOn; sOn.Format(_T("%d"), (int)g_nHeartBeatSending_ClientCount);
-        if (m_lstHosts.GetItemText(i, 8) != sOn) m_lstHosts.SetItemText(i, 8, sOn);
         // v34: 本机行任务列跟随本进程实际运行任务
         if (CWLServerTestDlg* pM = (CWLServerTestDlg*)GetParent())
         {
             CString sTask = pM->GetActiveTaskText();
-            if (m_lstHosts.GetItemText(i, 12) != sTask) m_lstHosts.SetItemText(i, 12, sTask);
+            if (m_lstHosts.GetItemText(i, 11) != sTask) m_lstHosts.SetItemText(i, 11, sTask);
+            CString sReg = pM->GetLocalRegText();   // v35: 本机已注册 本次/累计
+            if (m_lstHosts.GetItemText(i, 10) != sReg) m_lstHosts.SetItemText(i, 10, sReg);
         }
         break;
     }
@@ -1468,47 +1468,4 @@ void CMultiHostCtrlDlg::WriteLocalCfgToMain(const CfgProfile& c)
     // 让主界面 DDX 成员与控件一致（注册取前缀/起始编号用成员值）
     if (!pMain->UpdateData(TRUE))
         AppendEvent(_T("提示：主界面部分字段未同步为成员值，请检查主界面输入后再注册。"));
-}
-void CMultiHostCtrlDlg::OnSyncNow()
-{
-    // v27: 同步 = 把主控端各行配置下发到勾选的被控端，并汇总各端状态；不改配置、不弹对话框
-    if (CountChecked() == 0 && !WantLocalRow())
-    {
-        AppendEvent(_T("没有勾选任何主机：请先勾选需要同步的行。"));
-        return;
-    }
-    int nSent = 0, nOffline = 0, nSkip = 0;
-    for (int i = 0; i < (int)m_clients.size(); ++i)
-    {
-        if (m_lstHosts.GetItemData(i) == LocalRowData) continue;
-        if (!WantRow(i)) { ++nSkip; m_lstHosts.SetItemText(i, 2, _T("未勾选跳过")); continue; }
-        if (!m_clients[i] || !m_clients[i]->IsConnected())
-        {
-            ++nOffline;
-            m_lstHosts.SetItemText(i, 2, _T("未连接"));
-            continue;
-        }
-        SendApplyConfig(i);
-        ++nSent;
-    }
-    CString sEvt;
-    sEvt.Format(_T("同步：已向 %d 台勾选主机下发配置（%d 台未连接，%d 台未勾选）；本机 %s。"),
-        nSent, nOffline, nSkip,
-        WantLocalRow() ? _T("参数取自主界面，勾选后参与动作") : _T("未勾选，本次不参与"));
-    AppendEvent(sEvt);
-
-    // 状态：勾选行的当前状态（来自各被控端周期上报）
-    int nOnline = 0, nReg = 0;
-    for (std::map<int, HostStat>::iterator it = m_hostStats.begin(); it != m_hostStats.end(); ++it)
-    {
-        if (!WantRow(it->first)) continue;
-        nOnline += it->second.online;
-        nReg += it->second.regOk;
-    }
-    CString sSt;
-    sSt.Format(_T("同步视图：勾选主机在线合计 %d 台、已注册合计 %d 台；各行状态/平台IP/任务列随上报刷新。"), nOnline, nReg);
-    AppendEvent(sSt);
-    RefreshLocalRow();
-    RefreshSummary();
-    RefreshKpi();
 }

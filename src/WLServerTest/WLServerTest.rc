@@ -98,7 +98,7 @@ END
 IDD_WLSERVERTEST_DIALOG DIALOGEX 0, 0, 820, 510
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_MINIMIZEBOX | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "WLServerTest V6.10.6"
+CAPTION "WLServerTest V6.10.7"
 FONT 9, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
     LTEXT           "WLServerTest  注册 / 心跳 / 日志(HTTPS+TCP) / 白名单",IDC_STATIC,5,5,560,10
@@ -390,8 +390,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 6,10,6,0
- PRODUCTVERSION 6,10,6,0
+ FILEVERSION 6,10,7,0
+ PRODUCTVERSION 6,10,7,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -407,12 +407,12 @@ BEGIN
         BLOCK "080403a8"
         BEGIN
             VALUE "CompanyName", "深圳市腾讯计算机系统有限公司"
-            VALUE "FileVersion", "6, 10, 6, 0"
+            VALUE "FileVersion", "6, 10, 7, 0"
             VALUE "InternalName", "WLServerTest.exe"
             VALUE "LegalCopyright", "版权所有 (C) 2015-2026"
             VALUE "OriginalFilename", "WLServerTest.exe"
             VALUE "ProductName", "终端安全管理"
-            VALUE "ProductVersion", "6, 10, 6, 0"
+            VALUE "ProductVersion", "6, 10, 7, 0"
         END
     END
     BLOCK "VarFileInfo"
@@ -501,10 +501,9 @@ PUSHBUTTON      "下一步",IDC_MH_BTN_PHASE,676,5,60,16
 LTEXT           "步骤: --",IDC_MH_ST_PHASE,740,9,72,8
     PUSHBUTTON      "添加主机",IDC_MH_BTN_ADD,8,28,44,16
     PUSHBUTTON      "删除主机",IDC_MH_BTN_DEL,52,28,44,16
-    PUSHBUTTON      "同步",IDC_MH_BTN_CFGPROFILE,108,28,44,16
+    PUSHBUTTON      "同步建连",IDC_MH_BTN_PRECHECK,108,28,52,16
     PUSHBUTTON      "上传配置",IDC_MH_BTN_UPLOADCFG,168,28,44,16
-    PUSHBUTTON      "全部预检",IDC_MH_BTN_PRECHECK,220,28,44,16
-    PUSHBUTTON      "下发场景",IDC_MH_BTN_SETSCN,264,28,44,16
+        PUSHBUTTON      "下发场景",IDC_MH_BTN_SETSCN,264,28,44,16
     PUSHBUTTON      "开始注册",IDC_MH_BTN_REG,308,28,44,16
     PUSHBUTTON      "开始心跳",IDC_MH_BTN_HB,352,28,44,16
         PUSHBUTTON      "停止",IDC_MH_BTN_STOP,440,28,32,16
@@ -517,6 +516,7 @@ LTEXT           "步骤: --",IDC_MH_ST_PHASE,740,9,72,8
     LTEXT           "在线率 --",IDC_MH_KPI2,126,220,88,10
     LTEXT           "日志累计 --",IDC_MH_KPI3,218,220,88,10
     LTEXT           "文件累计 --",IDC_MH_KPI4,312,220,110,10
+    LTEXT           "策略接收 --",IDC_MH_KPI5,430,220,150,10
     LTEXT           "事件流",IDC_STATIC,8,272,40,8
     EDITTEXT        IDC_MH_EDIT_EVENTS,8,284,804,138,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_BORDER
 END

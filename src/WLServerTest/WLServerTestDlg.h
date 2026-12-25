@@ -420,6 +420,7 @@ BOOL            m_bLocalSceneOn;      // 本机（进程内）起压标志
 	BOOL            m_bAgentRegRunning;   // v24: one register task at a time
 	BOOL            m_bAgentHbRunning;    // v24: one heartbeat task at a time
 	BOOL            m_bAgentLogRunning;   // v24: one log task at a time
+BOOL            m_bLocalLogRunning;   // v35: 本机日志任务运行中
 	BOOL            m_bLogTaskRemote;   // 本次「添加任务」点击是否由远程日志任务触发（一次性）
 	BOOL            m_bLogParamsProvided;   // v32: 本次远程日志指令是否已携带完整参数（携带则 0 不兜底）
 	volatile LONG   m_bAgentRunning;
@@ -451,6 +452,7 @@ int             m_nLocalPendingCount;   // 本机行待起压台数（定时器 102）
 	void AgentBanner(LPCTSTR pszState);
 	void SendStatus();
 	CString GetActiveTaskText();   // v34: 当前运行任务文本（任务列/状态上报共用）
+	CString GetLocalRegText();      // v35: 本机行「已注册 本次/累计」
 public:
 	CString GetSelectedClientVersion();   // 供主控控制台读取当前版本
 int  GetLocalClientCount();               // 本机台数（主界面注册数量框）

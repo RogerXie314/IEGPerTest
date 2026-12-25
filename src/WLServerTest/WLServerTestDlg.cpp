@@ -265,6 +265,8 @@ CSingleLock g_singleLockListCtrl(&g_csApplogListCtrl);// ?
 BOOL g_bStopTask = FALSE;
 BOOL g_bStopLogTask = FALSE; // r3: log-only stop flag
 volatile LONG g_nActiveHbThreads = 0; // v16: active HB thread counter for safe Reset
+volatile LONG64 g_nPolicyRecv64 = 0;   // v35: 策略接收计数（客户端侧）
+volatile LONG64 g_nPolicyAckOk64 = 0; // v35: 策略回执成功计数
 
 // ---- cfg upload retry queue (t6) ----
 struct CfgUploadRetryItem
@@ -364,7 +366,9 @@ unsigned int ThreadFunc_PolicyFetchWorker(LPVOID)
         if (nClientIndex < 0) { Sleep(50); continue; }
         if (nClientIndex < (int)g_vecAllClientObjects.size())
         {
-            if (!g_WLServerTestDlg->SendHeartbeat(g_vecAllClientObjects[nClientIndex]))
+            if (g_WLServerTestDlg->SendHeartbeat(g_vecAllClientObjects[nClientIndex]))
+                ::InterlockedIncrement64(&g_nPolicyAckOk64);   // v35
+            else
                 WriteWarn(_T("ST:Async policy fetch failed. Client index:%d"), nClientIndex);
         }
     }
@@ -378,7 +382,10 @@ static void EnqueuePolicyFetch(int nClientIndex)
         AfxBeginThread((AFX_THREADPROC)ThreadFunc_PolicyFetchWorker, NULL, THREAD_PRIORITY_NORMAL, 0, 0, NULL);
     CSingleLock lk(&g_csPolicyFetchQueue, TRUE);
     if (g_vecPolicyFetchQueue.size() < (size_t)MAX_SUPPORTED_CLIENTS)
+    {
         g_vecPolicyFetchQueue.push_back(nClientIndex);
+        ::InterlockedIncrement64(&g_nPolicyRecv64);   // v35
+    }
 }
 
 
@@ -2134,7 +2141,8 @@ BOOL CWLServerTestDlg::OnInitDialog()
 	m_bAgentRegRunning = FALSE;
 	m_bAgentHbRunning  = FALSE;
 	m_bAgentLogRunning = FALSE;
-	m_bLogTaskRemote = FALSE;	m_bLogParamsProvided = FALSE;
+	m_bLocalLogRunning = FALSE;   // v35
+	m_bLogTaskRemote = FALSE;	m_bLogParamsProvided = FALSE;
 	m_bAgentModeOn   = FALSE;
 	m_nLogEps        = 0;
 	m_nCfgQps        = 0;
@@ -13207,6 +13215,7 @@ if (dwTypes == 0)
 		ToolLog(_T("Please select at least one log category"));
 		return;
 	}
+	m_bLocalLogRunning = TRUE;   // v35: 本机日志任务运行中
 
 	CString strTotal, strHttpsC, strHttpsEps, strTcpC, strTcpEps, strTcpHit;
 	m_editLogTotal.GetWindowText(strTotal);
@@ -13333,9 +13342,11 @@ if (bHttpsRun) OnBnClickedButton_Lowest_AddTask();
 	}
 }
 
+
 void CWLServerTestDlg::OnBnClickedLogStop()
 {
 	g_bStopLogTask = TRUE; // r3: only stop log, leave HB running
+	m_bLocalLogRunning = FALSE;   // v35
 	// Only update threat log task rows, not heartbeat rows sharing the same list
 	for (int iRow : m_setLogTaskRows)
 	{
@@ -14132,7 +14143,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.6"));
+		SetWindowText(_T("WLServerTest V6.10.7"));
 		return;
 	}
 
@@ -14423,9 +14434,9 @@ CString CWLServerTestDlg::GetActiveTaskText()
 {
 	// v34: 与任务面板活动任务一致：注册 / 心跳 / 短连接日志 / 威胁检测日志
 	CString s;
-	if (m_bAgentRegRunning) s += _T("注册 ");
+	if (m_bAgentRegRunning || m_bLocalSceneOn) s += _T("注册 ");   // v35
 	if (g_nActiveHbThreads > 0) s += _T("心跳 ");
-	if (m_bAgentLogRunning)
+	if (m_bAgentLogRunning || m_bLocalLogRunning)
 	{
 		CString t; BOOL bH = FALSE, bT = FALSE;
 		m_editHttpsCount.GetWindowText(t); if (_ttoi(t) > 0) bH = TRUE;
@@ -14437,6 +14448,14 @@ CString CWLServerTestDlg::GetActiveTaskText()
 	}
 	s.Trim();
 	if (s.IsEmpty()) s = _T("待命");
+	return s;
+}
+
+CString CWLServerTestDlg::GetLocalRegText()
+{
+	// v35: 本机行“已注册 本次/累计”
+	CString s;
+	s.Format(_T("%d/%d"), (int)g_nTotalRegistered_ClientCount - s_nRegBaseThisRun, (int)g_nTotalRegistered_ClientCount);
 	return s;
 }
 
@@ -14457,6 +14476,8 @@ void CWLServerTestDlg::SendStatus()
 	msg.SetInt(_T("cfg_fail"),  (int)g_nCfgUploadFail64);
 	msg.SetInt(_T("log_sent"), (int)m_lMsgLogSuccessCount);
 	msg.SetInt(_T("file_sent"),(int)m_lFileLog_WL_SuccessCount);
+	msg.SetInt64(_T("policy_recv"), (__int64)g_nPolicyRecv64);   // v35
+	msg.SetInt64(_T("policy_ack"),  (__int64)g_nPolicyAckOk64);
 	CString sAgentPlat; m_ServerIPAddress.GetWindowText(sAgentPlat);
 	msg.Set(_T("plat"), sAgentPlat);
 	msg.Set(_T("task"), GetActiveTaskText());   // v34: 上报实际运行任务
@@ -14477,7 +14498,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.6  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.7  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }
@@ -14671,6 +14692,7 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			m_comboClientVersion.SetCurSel(nIdx);
 		}
 		CheckDlgButton(IDC_OPT_REGISTER_SAMETIME, pMsg->GetInt(_T("reg_same")) ? BST_CHECKED : BST_UNCHECKED);
+		CheckDlgButton(IDC_CHECK_POLICY_RECV, pMsg->GetInt(_T("policy_recv"), 0) ? BST_CHECKED : BST_UNCHECKED);   // v35
 		int nHbMs = pMsg->GetInt(_T("hb_ms"), 0);
 		if (nHbMs > 0) { s.Format(_T("%d"), nHbMs); m_editHbInterval.SetWindowText(s); }
 		int nHbMin = pMsg->GetInt(_T("hb_min"), 0);
