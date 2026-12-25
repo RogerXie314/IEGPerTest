@@ -13655,7 +13655,8 @@ BOOL CWLServerTestDlg::UploadAllCfgModulesToServer(CSendInfoToServer& snd,
 	BOOL bWSR   = snd.SendClientWorkSheetResultToServer((LPTSTR)(LPCTSTR)strComputerID);
 	// Fix11b: additional policy modules (MAC exception / trust signer / virus upgrade / surveil / data guard / backup)
 	BOOL bMacExc= snd.SendClientMacExceptionToServer((LPTSTR)(LPCTSTR)strComputerID);
-	BOOL bTrSgn = snd.SendClientTrustSignerToServer((LPTSTR)(LPCTSTR)strComputerID);
+	// TrustSigner 属旧 ARS 接口，已废弃（2026-12-25）：不再上传；保留 TRUE 以免影响全量上传判定
+	BOOL bTrSgn = TRUE;
 	BOOL bVUpg  = snd.SendClientVirusUpgradeToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bSurv  = snd.SendClientSurveilToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bDGuard= snd.SendClientDataGuardToServer((LPTSTR)(LPCTSTR)strComputerID);

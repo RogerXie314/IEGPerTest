@@ -4063,6 +4063,8 @@ static std::string BuildJsonString_TrustSigner(LPTSTR lpComputerID, int nCount)
     sJson += "]}}]";
     return sJson;
 }
+// [DEPRECATED 2026-12-25] TrustSigner（/USM/TrustSigner.do, CMDID 296）属旧 ARS 接口，
+// 已从全量上传链注释下线；函数与模板保留仅作参考，勿再调用。
 BOOL CSendInfoToServer::SendClientTrustSignerToServer(LPTSTR lpComputerID)
 {
     BOOL bRet = FALSE;

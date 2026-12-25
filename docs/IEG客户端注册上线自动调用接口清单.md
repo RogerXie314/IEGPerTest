@@ -141,7 +141,7 @@
 | 完全一致 | 19 | 路径同名，工具已在发 |
 | 同功能不同路径名 | 6 | 工具沿用旧 IEG 命名，平台是否兼容待确认（风险项） |
 | 尚未实现 | 37 | 工具完全不发 |
-| 工具多出 | 2 | `/USM/clientHeartbeat.do`（HTTP 心跳）与 `/USM/TrustSigner.do`（本文无对应项） |
+| 工具多出 | 1 | `/USM/clientHeartbeat.do`（HTTP 心跳）；`/USM/TrustSigner.do` 已于 2026-12-25 注释下线 |
 
 > 注：本文依据的 `ieg-client` 源码（`C:/work/sasoc/code/sasoc-upgrade/tool/ieg-client`）在本机不存在，未能对客户端侧做二次审计；仅完成文档内部一致性（62 行、类别合计 62）与工具侧比对。
 
@@ -160,7 +160,7 @@
 | `/TrustPath.do` | `/trushPathCfg.do` | 信任路径 |
 | `/TrustProcess.do` | `/trushProcessCfg.do` | 信任进程 |
 
-另：`/TrustSigner.do`（信任签名）在本文 62 中无对应项，属工具多出还是本文漏列，需与客户端研发确认。
+另：`/TrustSigner.do`（信任签名）属旧 ARS 接口，已于 2026-12-25 从工具注释下线、不再上传；本文 62 无对应项，无需补列。
 
 ### 7.4 尚未实现（37，按类别）
 
@@ -185,7 +185,8 @@
 ### 7.5 工具多出（2）
 
 - `/USM/clientHeartbeat.do`：工具用于 Linux HTTPS 心跳；本文口径为 TCP 长连接心跳（第四节已注明），HTTP 心跳是否真实存在待与客户端确认。
-- `/USM/TrustSigner.do`：见 7.3 末注。
+
+> `/USM/TrustSigner.do` 已于 2026-12-25 下线（旧 ARS 接口），不再属于工具行为。
 
 ### 7.6 建议优先级
 

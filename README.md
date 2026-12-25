@@ -19,7 +19,7 @@ WLServerTest 是基于老 IEG 代码树持续翻新的 MFC 桌面压测工具（
 | HTTPS 心跳 | WinHTTP POST `/USM/clientHeartbeat.do`，忽略证书错误 |
 | 威胁日志 | TCP/HTTPS 双通道，31 类分类按位掩码过滤，未勾选零开销 |
 | 白名单上传 | 批量上报文件白名单到平台，支持预览 |
-| 策略配置上传 | 主配置 `clientRefresh.do`（CMDID 201，182 项字段）+ 28 个策略模块（`policies/*.json`）；自动/手动/失败重试三路径统一全量 |
+| 策略配置上传 | 主配置 `clientRefresh.do`（CMDID 201，182 项字段）+ 27 个策略模块（`policies/*.json`；TrustSigner 已废弃）；自动/手动/失败重试三路径统一全量 |
 | 多主机控制台 | 1 主控 + 5 被控（同一 exe 双角色）；控制台 12 列、KPI、配置一致性比对（不一致列期望/实际） |
 | 被控端日志 | `tools/fetch_agent_logs.py` 走 TCP 9900 直接拉取台账/debug，无需手工点「日志汇总」 |
 | 无缝升级 | 覆盖新版本后启动即从 ini `PreviousRegistrationInfo_*` 恢复已注册客户端，可直接开始心跳 |
@@ -98,7 +98,7 @@ src/
   │     ├── MultiHostCtrlDlg.cpp/.h   # 控制台行/任务/配置下发
   │     ├── SendInfoToServer.cpp/.h   # 日志/心跳/策略/配置报文
   │     ├── ClientConfigUploader.cpp  # clientConfig.json 加载
-  │     ├── policies/*.json           # 28 个策略模块模板
+  │     ├── policies/*.json           # 策略模板（27 在用 + TrustSigner 废弃）
   │     └── clientConfig.json         # 主配置模板
   ├── include/ bin/ lib/ …      # 编译依赖（部分仅本地）
 docs/                           # 文档（archive/ 历史、releases/ 旧版本描述）
