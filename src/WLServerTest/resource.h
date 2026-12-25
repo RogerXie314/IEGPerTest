@@ -179,7 +179,6 @@
 #define IDC_STATIC_WL_SUCC2             1138
 #define IDC_STATIC_WL_FAIL2             1139
 #define IDC_STATIC_REG_ROUND            1140
-#define IDC_STATIC_HB_RESP              1141
 
 // --- Log output & attack packet ---
 #define IDC_EDIT_LOG_OUTPUT             1142

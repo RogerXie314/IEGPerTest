@@ -1317,7 +1317,6 @@ void CWLServerTestDlg::DoDataExchange(CDataExchange* pDX)
 
 
 
-    DDX_Control(pDX, IDC_STATIC_HB_RESP,         m_stHbResp);
 
 
 
@@ -8032,7 +8031,16 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 
-			EnqueuePolicyFetch(pHeapArgs->iArrClientIndex[i]); dwRet = ERROR_SUCCESS; // R4: async HTTPS policy fetch off heartbeat thread
+			// v36: 仅勾选「策略接收」才拉取/回执策略（勾选=接收，未勾选=跳过）
+			if (g_WLServerTestDlg->IsDlgButtonChecked(IDC_CHECK_POLICY_RECV) == BST_CHECKED)
+			{
+				EnqueuePolicyFetch(pHeapArgs->iArrClientIndex[i]);
+			}
+			else
+			{
+				WriteInfo(_T("ST:Policy recv OFF, skip fetch. Client index:%d"), pHeapArgs->iArrClientIndex[i]);
+			}
+			dwRet = ERROR_SUCCESS; // R4: async HTTPS policy fetch off heartbeat thread
 
 
 
@@ -13882,6 +13890,9 @@ void CWLServerTestDlg::UpdateStatsDisplay()
 	m_stHbOnline.SetWindowText(s);
 	s.Format(_T("%d"), g_nTotalRegistered_ClientCount);
 	m_stHbTotal.SetWindowText(s);
+	// v36: 策略收到 = 策略拉取成功次数
+	s.Format(_T("%lld"), (LONG64)g_nPolicyAckOk64);
+	m_stHbPolicy.SetWindowText(s);
 	s.Format(_T("%lld"), m_lMsgLogSuccessCount);
 	m_stLogSucc2.SetWindowText(s);
 	s.Format(_T("%lld"), m_lFileLog_WL_SuccessCount);
@@ -14143,7 +14154,7 @@ void CWLServerTestDlg::ApplyRunMode(BOOL bInit)
 			m_pAgentServer = NULL;
 		}
 		KillTimer(100);
-		SetWindowText(_T("WLServerTest V6.10.9"));
+		SetWindowText(_T("WLServerTest V6.10.10"));
 		return;
 	}
 
@@ -14506,7 +14517,7 @@ void CWLServerTestDlg::AgentBanner(LPCTSTR pszState)
 	m_sAgentTaskState = pszState;
 	CString sScn = m_sAgentScenario.IsEmpty() ? CString(_T("-")) : m_sAgentScenario;
 	CString s;
-	s.Format(_T("WLServerTest V6.10.9  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
+	s.Format(_T("WLServerTest V6.10.10  被控端｜端口 %d｜场景 %s｜%d 台｜%s"),
 	         g_nCtrlPort, (LPCTSTR)sScn, m_nAgentClients, pszState);
 	SetWindowText(s);
 }

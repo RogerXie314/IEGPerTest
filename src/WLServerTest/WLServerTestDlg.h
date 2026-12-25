@@ -313,7 +313,6 @@ public:
     CStatic     m_stWlSucc2;
     CStatic     m_stWlFail2;
     CStatic     m_stRegRound;
-    CStatic     m_stHbResp;
 
     // --- ????????? ---
     CEdit       m_editLogOutput;

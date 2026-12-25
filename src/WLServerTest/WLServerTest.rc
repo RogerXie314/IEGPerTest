@@ -98,7 +98,7 @@ END
 IDD_WLSERVERTEST_DIALOG DIALOGEX 0, 0, 820, 510
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_MINIMIZEBOX | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "WLServerTest V6.10.9"
+CAPTION "WLServerTest V6.10.10"
 FONT 9, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
     LTEXT           "WLServerTest  注册 / 心跳 / 日志(HTTPS+TCP) / 白名单",IDC_STATIC,5,5,560,10
@@ -231,15 +231,13 @@ PUSHBUTTON      "主控界面...",IDC_BTN_OPEN_CTRL,470,4,64,14
     LTEXT           "0",IDC_STATIC_REG_FAIL,497,52,30,10
     LTEXT           "已注册:",IDC_STATIC,530,52,30,10
     LTEXT           "0",IDC_STATIC_REG_ROUND,562,52,30,10
-    GROUPBOX        "[STAT] 心跳统计",IDC_STATIC,643,20,172,58
+    GROUPBOX        "[STAT] 心跳统计",IDC_STATIC,643,20,172,46
     LTEXT           "在线:",IDC_STATIC,651,36,22,10
     LTEXT           "0",IDC_STATIC_HB_ONLINE,675,36,26,10
     LTEXT           "/",IDC_STATIC,703,36,6,10
     LTEXT           "0",IDC_STATIC_HB_TOTAL,711,36,30,10
     LTEXT           "策略收到:",IDC_STATIC,651,52,38,10
     LTEXT           "0",IDC_STATIC_HB_POLICY,691,52,24,10
-    LTEXT           "心跳回包:",IDC_STATIC,651,64,38,10
-    LTEXT           "0",IDC_STATIC_HB_RESP,691,64,24,10
     GROUPBOX        "[STAT] 日志统计",IDC_STATIC,465,82,172,40
     LTEXT           "成功:",IDC_STATIC,473,98,22,10
     LTEXT           "0",IDC_STATIC_LOG_SUCC2,497,98,40,10
@@ -390,8 +388,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 6,10,9,0
- PRODUCTVERSION 6,10,9,0
+ FILEVERSION 6,10,10,0
+ PRODUCTVERSION 6,10,10,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -407,12 +405,12 @@ BEGIN
         BLOCK "080403a8"
         BEGIN
             VALUE "CompanyName", "深圳市腾讯计算机系统有限公司"
-            VALUE "FileVersion", "6, 10, 9, 0"
+            VALUE "FileVersion", "6, 10, 10, 0"
             VALUE "InternalName", "WLServerTest.exe"
             VALUE "LegalCopyright", "版权所有 (C) 2015-2026"
             VALUE "OriginalFilename", "WLServerTest.exe"
             VALUE "ProductName", "终端安全管理"
-            VALUE "ProductVersion", "6, 10, 9, 0"
+            VALUE "ProductVersion", "6, 10, 10, 0"
         END
     END
     BLOCK "VarFileInfo"
