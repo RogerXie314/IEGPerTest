@@ -866,15 +866,32 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
                 int nCount = pMsg->GetInt(_T("count"));
                 CString sVer = pMsg->Get(_T("version"));
                 int nHb = pMsg->GetInt(_T("hb_ms"));
-                int nExpect = _ttoi(m_lstHosts.GetItemText(nRow, 7));
-                CString sExpectVer = m_lstHosts.GetItemText(nRow, 9);
-                BOOL bMatch = (pMsg->GetInt(_T("applied")) == 1 && nCount == nExpect && sVer == sExpectVer);
+                int nExpect = ParseCntOf(m_lstHosts.GetItemText(nRow, 7));   // v36: 列7 为 台数/在线
+                CString sExpectVer = m_lstHosts.GetItemText(nRow, 8);   // v36: 列8 为 注册版本（V6.10.7 起）
+                int nApplied = pMsg->GetInt(_T("applied"), 0);
+					CString sDiff;
+					if (nApplied != 1) sDiff += _T("被控端未应用配置；");
+					if (nCount != nExpect)
+					{
+						CString t; t.Format(_T("台数 期望%d/实际%d；"), nExpect, nCount);
+						sDiff += t;
+					}
+					if (sVer != sExpectVer)
+					{
+						CString t; t.Format(_T("版本 期望%s/实际%s；"),
+							sExpectVer.IsEmpty() ? _T("(空)") : (LPCTSTR)sExpectVer,
+							sVer.IsEmpty() ? _T("(空)") : (LPCTSTR)sVer);
+						sDiff += t;
+					}
+					sDiff.TrimRight(_T("；"));
+					BOOL bMatch = sDiff.IsEmpty();
+					CString sMatchText = bMatch ? CString(_T("一致")) : (CString(_T("不一致：")) + sDiff);
                 CString sCfg; sCfg.Format(_T("%d台/%s/%dms"), nCount, (LPCTSTR)sVer, nHb);
                 m_lstHosts.SetItemText(nRow, 2, bMatch ? _T("配置就绪") : _T("配置不一致"));
                 CString sEvt;
                 sEvt.Format(_T("主机 %s 配置回执：%s（%s）"),
                     (LPCTSTR)m_lstHosts.GetItemText(nRow, 1), (LPCTSTR)sCfg,
-                    bMatch ? _T("一致") : _T("与下发不一致，请核对"));
+                    (LPCTSTR)sMatchText);
                 AppendEvent(sEvt);
             }
         }
