@@ -3582,6 +3582,11 @@ LoadCfgUploadSettingsFromIni();
 			pCh->SetFont(&m_fontNormal, FALSE);
 	}
 
+	{   // TD-009: 启动横幅，标识构建版本与编译时间，便于对应交付包
+		CStringA sBuildA;
+		sBuildA.Format("BUILD V6.10.14 compiled %s %s", __DATE__, __TIME__);
+		ToolLog(CString(sBuildA));
+	}
 	RestoreClientsFromIni();   // v38: 版本切换沿用 ini 的注册信息，直接可开心跳
 
 	return TRUE;  // ???? TRUE

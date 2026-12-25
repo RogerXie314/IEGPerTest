@@ -59,3 +59,4 @@ src/WLServerTest/res/*
 !src/WLServerTest/ctrl/
 !src/WLServerTest/ctrl/*.cpp
 !src/WLServerTest/ctrl/*.h
+fetched_logs/
