@@ -2126,6 +2126,7 @@ void CWLServerTestDlg::PrepareVecClients_UpdateControls()
 
 
 
+static int s_nRegBaseThisRun = 0;   // v40: 启动恢复的历史注册数作为本次新增基线
 BOOL CWLServerTestDlg::OnInitDialog()
 
 
@@ -3042,7 +3043,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 
-		g_nTotalRegistered_ClientCount = 0;   // v22: history stays in m_iPreviousRegistered_ClientCount, not counted as this-run//lzq:Dlg?????????Ini-->g_nTotalRegistered_ClientCount
+		g_nTotalRegistered_ClientCount = m_iPreviousRegistered_ClientCount;   // v40: 恢复历史注册总数（V6.5.1 口径）；本次新增由 s_nRegBaseThisRun 区分
 
 
 
@@ -3243,6 +3244,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 		PrepareVecClients_UpdateControls();//lzq:Dlg????????????Client?????????? FileLog MsgLog(??з?)
+		s_nRegBaseThisRun = (int)g_nTotalRegistered_ClientCount;   // v40: 恢复的历史不计入本次新增
 
 
 
@@ -9838,6 +9840,8 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 	if (::InterlockedCompareExchange(&g_nActiveHbThreads, 0, 0) == 0)
 	{
 		int nReg = (int)g_nTotalRegistered_ClientCount;
+		int nVec = (int)g_vecAllClientObjects.size();   // v40: 待发心跳数不少于手上客户端数
+		if (nReg < nVec) nReg = nVec;
 		if (nReg < 0) nReg = 0;
 		for (int n = 0; n < (int)g_vecAllClientObjects.size(); ++n)
 			g_vecAllClientObjects[n].Set_IsSendingHeartBeat(FALSE);
@@ -14411,7 +14415,6 @@ void CWLServerTestDlg::StartLocalHeartbeat()
 	PostClickButton(IDC_BUTTON_HEARTBEAT_AddTask);
 }
 
-static int s_nRegBaseThisRun = 0;
 
 void CWLServerTestDlg::RunLocalRegister()
 {
