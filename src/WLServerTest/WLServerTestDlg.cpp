@@ -14560,6 +14560,11 @@ int CWLServerTestDlg::EnsureClientsFromParams(LPCTSTR szPrefix, LPCTSTR szStartI
 	if (szPrefix == NULL || szStartIp == NULL || nCount <= 0 || nStartNo <= 0) return 0;
 	CString sPrefix(szPrefix), sStartIp(szStartIp);
 	if (sPrefix.IsEmpty() || sStartIp.IsEmpty()) return 0;
+	if (sStartIp == _T("6.6.6.6") || sStartIp == _T("0.0.0.0"))
+	{
+		AppendLogOutput(_T("已忽略按占位默认参数重建客户端（起始IP为占位地址），避免出现与界面不一致的客户端。"));
+		return 0;
+	}
 	int ip0 = 0, ip1 = 0, ip2 = 0, ip3 = 0;
 	if (_stscanf_s(sStartIp, _T("%d.%d.%d.%d"), &ip0, &ip1, &ip2, &ip3) != 4) return 0;
 	CProfileConfig* pCfg = CProfileConfig::GetProfileConfigInstance();

@@ -1410,8 +1410,6 @@ void CMultiHostCtrlDlg::OnHeartbeatAll()
             	{
             		CfgProfile& lc = RowCfg(nLocalRow);
             		pMain->ApplyServerForRemote(lc.srvIp, lc.srvPort);   // 本机心跳同样对齐平台端口
-            		// v39: 升级后本机按本机行参数重建已注册客户端（幂等：已存在则跳过，无需重新注册）
-            		pMain->EnsureClientsFromParams((LPCTSTR)lc.prefix, (LPCTSTR)lc.startIp, lc.startNo, lc.count);
             	}
             	// v30: 心跳任务已在运行时不重复添加（与被控端 bHbBusy 拦截同一口径）
             	if (g_nActiveHbThreads > 0)
