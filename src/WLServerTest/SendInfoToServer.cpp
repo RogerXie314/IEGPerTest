@@ -1325,6 +1325,24 @@ DWORD CSendInfoToServer::RecvHeartbeat(SOCKET sockRecv)
 
 	dwRet = uiCmdID;
 
+	// TD-008: reply CMD type counters (BACK=1 / POLICY=17 / NOREGISTER=18 / other), summary every 60s
+	if (uiCmdID != 0)
+	{
+		static volatile LONG64 s_nAckBack = 0, s_nAckPolicy = 0, s_nAckNoReg = 0, s_nAckOther = 0;
+		static volatile LONG64 s_nAckLastLog = 0;
+		if (uiCmdID == 1) ::InterlockedIncrement64(&s_nAckBack);
+		else if (uiCmdID == 17) ::InterlockedIncrement64(&s_nAckPolicy);
+		else if (uiCmdID == 18) ::InterlockedIncrement64(&s_nAckNoReg);
+		else ::InterlockedIncrement64(&s_nAckOther);
+		ULONGLONG _ackNow = ::GetTickCount64();
+		LONG64 _ackLast = ::InterlockedCompareExchange64(&s_nAckLastLog, (LONG64)_ackNow, 0);
+		if (_ackLast == 0 || _ackNow - (ULONGLONG)_ackLast >= 60000)
+		{
+			::InterlockedExchange64(&s_nAckLastLog, (LONG64)_ackNow);
+			WriteInfo(_T("[HB-ACK] cmd types: back=%lld policy=%lld noreg=%lld other=%lld"),
+				(LONG64)s_nAckBack, (LONG64)s_nAckPolicy, (LONG64)s_nAckNoReg, (LONG64)s_nAckOther);
+		}
+	}
 END:
 	if (saBufHeader!=NULL)
 	{

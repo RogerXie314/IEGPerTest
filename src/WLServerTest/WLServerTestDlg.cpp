@@ -7924,14 +7924,19 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 				WriteWarn(_T("ST:HB SendHeartbeatToserver_TCP first time fails!Client index:%d;Socket:%d"),pHeapArgs->iArrClientIndex[i],sock[i]);
-				static volatile LONG s_nHbSendFailLog = 0;
-				if (::InterlockedIncrement(&s_nHbSendFailLog) <= 3)
+				// TD-008: 10s throttle, one detail log per 10s (unsigned wrap-safe)
+				static volatile LONG s_nHbFailLogTick = 0;
+				DWORD _hbNow = ::GetTickCount();
+				LONG _hbLast = ::InterlockedCompareExchange(&s_nHbFailLogTick, (LONG)_hbNow, 0);
+				if (_hbLast == 0 || (_hbNow - (DWORD)_hbLast) >= 10000)
 				{
+					::InterlockedExchange(&s_nHbFailLogTick, (LONG)_hbNow);
 					CString sSendFail;
-					sSendFail.Format(_T("HB send FAIL client=%s target=%s:%s"),
+					sSendFail.Format(_T("HB SEND FAIL (10s throttle) client=%s target=%s:%s err=%d"),
 						(LPCTSTR)g_vecAllClientObjects[pHeapArgs->iArrClientIndex[i]].GetClientID(),
 						(LPCTSTR)g_WLServerTestDlg->m_strServerIP,
-						(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB);
+						(LPCTSTR)g_WLServerTestDlg->m_strServerPortHB,
+						::WSAGetLastError());
 					g_WLServerTestDlg->AppendLogOutput(sSendFail);
 				}
 
