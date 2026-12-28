@@ -36,6 +36,7 @@ def main():
     shutil.copy2(os.path.join(ROOT, "tools/platform_ssh.json.example"), os.path.join(pack_dir, "tools"))
     os.makedirs(os.path.join(pack_dir, "docs"), exist_ok=True)
     shutil.copy2(os.path.join(ROOT, "docs/平台日志采集说明.md"), os.path.join(pack_dir, "docs"))
+    shutil.copy2(os.path.join(ROOT, "docs/业务分类统计口径.md"), os.path.join(pack_dir, "docs"))
     shutil.copytree(os.path.join(PROJ, "policies"), os.path.join(pack_dir, "policies"), dirs_exist_ok=True)
 
     exe_mtime = datetime.datetime.fromtimestamp(os.path.getmtime(os.path.join(SRC, "WLServerTest.exe")))
@@ -70,6 +71,7 @@ def main():
     assert any(x.endswith("tools/fetch_agent_logs.py") for x in names)
     assert any(x.endswith("tools/platform_log_collect.py") for x in names), "缺平台采集脚本"
     assert any(x.endswith("docs/平台日志采集说明.md") for x in names), "缺平台采集说明"
+    assert any(x.endswith("docs/业务分类统计口径.md") for x in names), "缺业务分类口径文档"
     print("OK", zip_path)
     print("entries", len(names), "bytes", os.path.getsize(zip_path), "commit", sha, "dirty", dirty)
 

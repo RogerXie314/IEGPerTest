@@ -169,6 +169,44 @@ def aggregate(rows, target):
         missing.append("日志上报（log_sent）")
     if total("file_sent") == 0:
         missing.append("文件上传（file_sent）")
+    if policy_recv == 0:
+        missing.append("策略接收/回执（policy_recv/policy_ack）")
+
+    # TD-004: 业务域总览（biz_* 命名）；未实现业务显式标「未采集」（None），不冒充 0
+    def _rate(ok, base):
+        return ok / base * 100.0 if base else None
+    cfg_ok_t, cfg_partial_t = total("cfg_ok"), total("cfg_partial")
+    cfg_fail_t, cfg_retry_t = total("cfg_fail"), total("cfg_retry")
+    hb_fail_t = total("hb_fail")
+    log_t, file_t = total("log_sent"), total("file_sent")
+    biz = [
+        {"domain": "biz_reg", "name": "注册", "target": reg_ok + reg_fail,
+         "ok": reg_ok, "fail": reg_fail, "rate": _rate(reg_ok, reg_ok + reg_fail),
+         "note": "目标=成功+失败（无独立下发计数）"},
+        {"domain": "biz_hb", "name": "心跳", "target": hb_sent,
+         "ok": hb_ack, "fail": hb_fail_t, "rate": _rate(hb_ack, hb_sent),
+         "note": "目标=请求次数；失败为发送失败计数"},
+        {"domain": "biz_policy", "name": "策略应用", "target": policy_recv,
+         "ok": policy_ack, "fail": max(policy_recv - policy_ack, 0),
+         "rate": _rate(policy_ack, policy_recv),
+         "note": "协议级接收/回执；按台落地与分类耗时待 TD-005"},
+        {"domain": "biz_cfg", "name": "配置上传", "target": cfg_sent,
+         "ok": cfg_ok_t, "fail": cfg_fail_t,
+         "rate": _rate(cfg_ok_t + cfg_partial_t, cfg_sent),
+         "note": "成功率含 partial；retry=%d" % cfg_retry_t},
+        {"domain": "biz_log", "name": "日志上报", "target": log_t,
+         "ok": None, "fail": None, "rate": None,
+         "note": "仅发送计数；成败与通道×类别矩阵未采集"},
+        {"domain": "biz_file", "name": "白名单文件上传", "target": file_t,
+         "ok": None, "fail": None, "rate": None,
+         "note": "仅发送计数；回执未采集"},
+        {"domain": "biz_upg", "name": "版本升级", "target": None, "ok": None,
+         "fail": None, "rate": None, "note": "未采集（待 TD-002 真实下载+回执）"},
+        {"domain": "biz_avdb", "name": "病毒库更新", "target": None, "ok": None,
+         "fail": None, "rate": None, "note": "未采集（待 TD-002）"},
+        {"domain": "biz_sync", "name": "对时", "target": None, "ok": None,
+         "fail": None, "rate": None, "note": "未采集（待 TD-006）"},
+    ]
 
     tgt = target or (online_peak if online_peak else 0)
     online_rate = online_peak / tgt * 100.0 if tgt else 0.0
@@ -195,6 +233,7 @@ def aggregate(rows, target):
         "eps_series": eps_series,
         "per_host": per_host,
         "missing": missing,
+        "biz": biz,
         "rows": len(rows),
         "first_ts": rows[0]["ts"] if rows else "",
         "last_ts": rows[-1]["ts"] if rows else "",
@@ -311,6 +350,32 @@ def write_xlsx(agg, scn, out_path, font_note, ts_label):
         ws3.cell(1, c).font = Font(bold=True)
     for ts, v in list(agg.get("detail", []))[:200]:
         ws3.append([ts, v["online"], v["reg_ok"], v["reg_fail"], v["hb_sent"], v["hb_ack"]])
+
+    # TD-004: 业务总览页（行=业务域；失败>0 标红；缺失标「未采集」）
+    ws4 = wb.create_sheet("业务总览")
+    biz_hdr = ["业务域", "业务", "目标/下发", "成功", "失败", "成功率(%)", "P95耗时(ms)", "备注"]
+    ws4.append(biz_hdr)
+    for c in range(1, len(biz_hdr) + 1):
+        cell = ws4.cell(1, c)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = hdr_fill
+        cell.border = bd
+    na = "未采集"
+    for b in agg.get("biz", []):
+        ws4.append([b["domain"], b["name"],
+                    b["target"] if b["target"] is not None else na,
+                    b["ok"] if b["ok"] is not None else na,
+                    b["fail"] if b["fail"] is not None else na,
+                    round(b["rate"], 1) if b["rate"] is not None else na,
+                    na, b["note"]])
+        ridx = ws4.max_row
+        for c in range(1, len(biz_hdr) + 1):
+            ws4.cell(ridx, c).border = bd
+        if (b["fail"] or 0) > 0:
+            for c in range(1, len(biz_hdr) + 1):
+                ws4.cell(ridx, c).font = Font(color="B91C1C")
+    for col, w in zip("ABCDEFGH", (12, 16, 12, 10, 10, 12, 14, 46)):
+        ws4.column_dimensions[col].width = w
 
     wb.save(out_path)
     return True
@@ -438,6 +503,25 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
                 h["log_sent"], h["file_sent"], h["policy_recv"], h["policy_ack"]))
     host_html = "\n".join(host_rows)
 
+    # TD-004: 业务总览（缺失显式标「未采集」；失败>0 标红）
+    def _biz_cell(x, pct=False):
+        if x is None:
+            return "<td class='v na'>未采集</td>"
+        return "<td class='v'>{}</td>".format(("%.1f" % x) if pct else "{:,}".format(x))
+    biz_rows = []
+    for b in agg.get("biz", []):
+        tr_style = " style='color:#b91c1c'" if (b["fail"] or 0) > 0 else ""
+        biz_rows.append(
+            "<tr{}><td>{}</td><td>{}</td>{}{}{}{}<td class='v na'>未采集</td><td>{}</td></tr>".format(
+                tr_style, b["domain"], b["name"], _biz_cell(b["target"]),
+                _biz_cell(b["ok"]), _biz_cell(b["fail"]), _biz_cell(b["rate"], True), b["note"]))
+    biz_html = (
+        "<table><thead><tr><th>业务域</th><th>业务</th><th>目标/下发</th><th>成功</th>"
+        "<th>失败</th><th>成功率(%)</th><th>P95耗时(ms)</th><th>备注</th></tr></thead>"
+        "<tbody>{}</tbody></table>"
+        "<p class='note'>失败原因下钻与日志通道×内容类别矩阵未采集（待分类计数与 TD-002/005/006）；"
+        "P95 耗时待有真实响应计时后补。缺失业务显式标「未采集」，不冒充 0。</p>").format("".join(biz_rows))
+
     # 平台侧日志（TD-001）
     if not plat:
         plat_html = ('<p class="warn">平台侧日志未采集：未配置 tools/platform_ssh.json，'
@@ -475,6 +559,7 @@ th,td{{border:1px solid #d9d9d9;padding:6px 8px;font-size:13px}}
 th{{background:#4472c4;color:#fff;font-weight:600;text-align:left}}
 td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 .warn{{color:#b45309;font-size:13px}}
+.na{{color:#999}}
 .note{{color:#666;font-size:12px;margin-top:20px}}
 </style></head><body>
 <h1>万点IEG 性能测试报告</h1>
@@ -483,6 +568,8 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 <tbody>
 {kpi}
 </tbody></table>
+<h2 style="font-size:16px;margin:22px 0 8px">业务总览（TD-004）</h2>
+{biz}
 <h2 style="font-size:16px;margin:22px 0 8px">在线数曲线</h2>
 {chart}
 <h2 style="font-size:16px;margin:22px 0 8px">日志 EPS 曲线</h2>
@@ -499,7 +586,7 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
         t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
-        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html)
+        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
