@@ -1386,9 +1386,6 @@ void CMultiHostCtrlDlg::OnHeartbeatAll()
         CCtrlMsg msg;
         msg.m_type = _T("hb_only");
         msg.SetInt(_T("count"), c.count);
-        msg.Set(_T("prefix"), c.prefix);
-        msg.Set(_T("start_ip"), c.startIp);
-        msg.SetInt(_T("start_no"), c.startNo);
         msg.SetInt(_T("hb_ms"), c.hbInterval);
         msg.SetInt(_T("hb_min"), c.hbMinutes);
         if (m_clients[i]->Send(msg)) ++nSent;
