@@ -1735,18 +1735,7 @@ void CMultiHostCtrlDlg::WriteLocalCfgToMain(const CfgProfile& c)
 void CMultiHostCtrlDlg::ReadPlatCfg()
 {
     CString sIni = ExeDir() + _T("\\WLServerTest.ini");
-    int nEnabled = GetPrivateProfileInt(_T("PlatformSSH"), _T("Enabled"), -1, sIni);
-    if (nEnabled < 0)
-    {
-        WritePrivateProfileString(_T("PlatformSSH"), _T("Enabled"), _T("0"), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("Hosts"), _T(""), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("Port"), _T("22"), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("User"), _T("sysadmin"), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("KeyFile"), _T(""), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("PasswordFile"), _T(""), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("PasswordEnv"), _T("PLATFORM_SSH_PASSWORD"), sIni);
-        WritePrivateProfileString(_T("PlatformSSH"), _T("AutoMinutes"), _T("0"), sIni);
-    }
+    // 纯读：不隐式写 ini。缺 [PlatformSSH] 段时按未启用处理；配置见 docs/平台日志采集说明.md
     m_bPlatEnabled = GetPrivateProfileInt(_T("PlatformSSH"), _T("Enabled"), 0, sIni) > 0;
     m_nPlatPort = GetPrivateProfileInt(_T("PlatformSSH"), _T("Port"), 22, sIni);
     m_nPlatAutoMin = GetPrivateProfileInt(_T("PlatformSSH"), _T("AutoMinutes"), 0, sIni);
@@ -1830,7 +1819,7 @@ BOOL CMultiHostCtrlDlg::RunPlatformCollect(BOOL bAuto)
     ReadPlatCfg();
     if (!m_bPlatEnabled)
     {
-        if (!bAuto) AppendEvent(_T("平台日志采集未启用：在 WLServerTest.ini 的 [PlatformSSH] 设 Enabled=1、Hosts=平台IP。"));
+        if (!bAuto) AppendEvent(_T("平台日志采集未启用：ini 无 [PlatformSSH] 段或 Enabled=0（本工具不隐式写 ini；请按 docs/平台日志采集说明.md 手工添加 [PlatformSSH]，设 Enabled=1、Hosts=平台IP）。"));
         return FALSE;
     }
     if (m_sPlatHosts.IsEmpty())
