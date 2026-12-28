@@ -3567,6 +3567,44 @@ BOOL CSendInfoToServer::SendClientTrustPathToServer(LPTSTR lpComputerID)
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
 }
+// Local URL constants for interface alignment (src/include is untracked; keep them in tracked source)
+static const WCHAR URL_TRUSTZONE_CONFIG[] = L"https://%s:%d/USM/trustZoneCfg.do";
+static const WCHAR URL_CLIENT_SYC_REG_EXP_RULE[] = L"https://%s:%d/USM/clientSycRegExpRule.do";
+static const WCHAR URL_SYNC_SURVEIL_LINUX[] = L"https://%s:%d/USM/ieg/ransonwareDetect.do";
+// Trust zone V2 (Windows): CMDID 292, CMDVER 2, Operation=replace, rules+limitedTrust
+BOOL CSendInfoToServer::SendClientTrustZoneToServer(LPTSTR lpComputerID)
+{
+    BOOL bRet = FALSE;
+    WCHAR url[256] = {0};
+    _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_TRUSTZONE_CONFIG, m_strServerIP, _ttoi(m_strServerPort));
+    std::string sJson = LoadPolicyJsonFromFileFlex(lpComputerID, L"policy_trustzone.json");
+    if (sJson.empty())
+    {
+        sJson = "{\"rules\":[{\"type\":1,\"path\":\"D:/Tools/trust.exe\"}],\"limitedTrust\":[{\"process\":\"trust.exe\",\"signer\":\"Demo\"}]}";
+    }
+    std::string sBody = "[{\"CMDID\":292,\"CMDTYPE\":150,\"CMDVER\":2,\"Operation\":\"replace\",\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDContent\":" + sJson + "}]";
+    char* pResult = NULL;
+    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    WriteInfo(_T("[POLICY-UPLOAD] TrustZone computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sBody.length());
+    if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
+    return bRet;
+}
+
+// Registry exception (Windows real route clientSycRegExpRule.do; old RegProtectException only for legacy)
+BOOL CSendInfoToServer::SendClientSycRegExpRuleToServer(LPTSTR lpComputerID)
+{
+    BOOL bRet = FALSE;
+    WCHAR url[256] = {0};
+    _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_CLIENT_SYC_REG_EXP_RULE, m_strServerIP, _ttoi(m_strServerPort));
+    std::string sJson = LoadPolicyJsonFromFileFlex(lpComputerID, L"policy_regprotectexception.json");
+    if (sJson.empty()) sJson = BuildJsonString_RegProtectException(lpComputerID, 255);
+    std::string sBody = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":121,\"addOrFull\":1,\"section\":0,\"CMDContent\":" + sJson + "}]";
+    char* pResult = NULL;
+    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    WriteInfo(_T("[POLICY-UPLOAD] SycRegExpRule computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sBody.length());
+    if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
+    return bRet;
+}
 BOOL CSendInfoToServer::SendClientFileProtectExceptionToServer(LPTSTR lpComputerID)
 {
     BOOL bRet = FALSE;
@@ -4124,7 +4162,10 @@ BOOL CSendInfoToServer::SendClientSurveilToServer(LPTSTR lpComputerID)
 {
     BOOL bRet = FALSE;
     WCHAR url[256] = {0};
-    _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_SYNC_SURVEIL, m_strServerIP, _ttoi(m_strServerPort));
+    if (m_WindowsOSVersion.Find(_T("Linux")) >= 0)
+        _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_SYNC_SURVEIL_LINUX, m_strServerIP, _ttoi(m_strServerPort));
+    else
+        _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_SYNC_SURVEIL, m_strServerIP, _ttoi(m_strServerPort));
     std::string sJson = LoadPolicyJsonFromFileFlex(lpComputerID, L"policy_surveil.json");
     if (sJson.empty()) sJson = BuildJsonString_Surveil(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":501,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }

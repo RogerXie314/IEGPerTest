@@ -2136,6 +2136,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 
 {
+	m_bOnlineNicReport = TRUE;   // report one NIC UP per online edge (interface list default true)
 
 
 
@@ -13654,10 +13655,24 @@ BOOL CWLServerTestDlg::UploadAllCfgModulesToServer(CSendInfoToServer& snd,
 	BOOL bReg   = snd.SendClientRegProtectToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bProc  = snd.SendClientProcessAuditToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bMac   = snd.SendClientMacSubObjToServer((LPTSTR)(LPCTSTR)strComputerID);
-	BOOL bTP    = snd.SendClientTrustProcessToServer((LPTSTR)(LPCTSTR)strComputerID);
-	BOOL bTPath = snd.SendClientTrustPathToServer((LPTSTR)(LPCTSTR)strComputerID);
+	BOOL bLinux = (m_radioOsLinux.GetCheck() == BST_CHECKED);
+	// Trust zone: Windows V2 trustZoneCfg replaces old trush*; Linux keeps trush*
+	BOOL bTP    = TRUE;
+	BOOL bTPath = TRUE;
+	BOOL bTZ    = TRUE;
+	if (bLinux)
+	{
+		bTP    = snd.SendClientTrustProcessToServer((LPTSTR)(LPCTSTR)strComputerID);
+		bTPath = snd.SendClientTrustPathToServer((LPTSTR)(LPCTSTR)strComputerID);
+	}
+	else
+	{
+		bTZ    = snd.SendClientTrustZoneToServer((LPTSTR)(LPCTSTR)strComputerID);
+	}
 	BOOL bFPE   = snd.SendClientFileProtectExceptionToServer((LPTSTR)(LPCTSTR)strComputerID);
-	BOOL bRPE   = snd.SendClientRegProtectExceptionToServer((LPTSTR)(LPCTSTR)strComputerID);
+	// Registry exception: Windows real route clientSycRegExpRule.do; Linux not default
+	BOOL bRPE   = TRUE;
+	if (!bLinux) bRPE = snd.SendClientSycRegExpRuleToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bUser  = snd.SendClientOSUserToServer((LPTSTR)(LPCTSTR)strComputerID);
 	// Fix11: additional policy modules
 	BOOL bOSRes = snd.SendClientOSResourceToServer((LPTSTR)(LPCTSTR)strComputerID);
@@ -13683,7 +13698,7 @@ BOOL CWLServerTestDlg::UploadAllCfgModulesToServer(CSendInfoToServer& snd,
 	BOOL bBackup= snd.SendClientBackupToServer((LPTSTR)(LPCTSTR)strComputerID);
 
 	WriteInfo(_T("[CFG-UPLOAD] full upload computerID=%s ip=%s ret=%d"), strComputerID.GetString(), strClientIP.GetString(), nRet);
-	return (nRet == CFG_UPLOAD_RET_OK && bFP && bReg && bProc && bMac && bTP && bTPath && bFPE && bRPE && bUser && bOSRes && bScan && bUSBWL && bUDisk && bWiFi && bIll && bFW && bBase && bUK && bMacDom && bThreat && bWS && bWSR && bMacExc && bTrSgn && bVUpg && bSurv && bDGuard && bBackup);
+	return (nRet == CFG_UPLOAD_RET_OK && bFP && bReg && bProc && bMac && bTP && bTPath && bTZ && bFPE && bRPE && bUser && bOSRes && bScan && bUSBWL && bUDisk && bWiFi && bIll && bFW && bBase && bUK && bMacDom && bThreat && bWS && bWSR && bMacExc && bTrSgn && bVUpg && bSurv && bDGuard && bBackup);
 }
 
 void CWLServerTestDlg::UploadClientConfigForClient(client& cclient)
@@ -13841,6 +13856,24 @@ void CWLServerTestDlg::OnClientOnlineEdgeDetected(client& cclient, BOOL bForce)
 		return;
 	}
 	cclient.Client_SetOnline(TRUE);
+	// Interface list: one NIC UP report (CMDVER=4) per online edge, independent of auto-upload switch
+	if (m_bOnlineNicReport)
+	{
+		struct NIC_ONLINE_ARG { CString srv, port, prefix, id, ip; };
+		NIC_ONLINE_ARG* pArg = new NIC_ONLINE_ARG;
+		pArg->srv = m_strServerIP; pArg->port = m_strServerPort;
+		pArg->prefix = m_strEditCtrl_ToRegisterClient_ClientIDPrefix;
+		pArg->id = cclient.Client_GetComputerID();
+		pArg->ip = cclient.GetClientIP();
+		_beginthreadex(NULL, 0, [](void* p) -> unsigned int {
+			NIC_ONLINE_ARG* a = (NIC_ONLINE_ARG*)p;
+			CSendInfoToServer snd(a->srv, a->port, a->prefix);
+			snd.m_strClientIP = a->ip;
+			snd.SendClientNetAdapterLogToServer((LPTSTR)(LPCTSTR)a->id);
+			delete a;
+			return 0;
+		}, pArg, 0, NULL);
+	}
 	if (!m_bAutoUploadCfgChecked)
 	{
 		WriteInfo(_T("[CFG-UPLOAD] online edge, auto upload disabled, computerID=%s"), cclient.Client_GetComputerID().GetString());
