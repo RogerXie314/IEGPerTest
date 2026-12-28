@@ -2137,6 +2137,7 @@ BOOL CWLServerTestDlg::OnInitDialog()
 
 {
 	m_bOnlineNicReport = TRUE;   // report one NIC UP per online edge (interface list default true)
+	m_bWhiteListCountReport = TRUE;   // whiteListCountBody report gate (interface list default true)
 
 
 
@@ -13678,6 +13679,9 @@ BOOL CWLServerTestDlg::UploadAllCfgModulesToServer(CSendInfoToServer& snd,
 	BOOL bOSRes = snd.SendClientOSResourceToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bScan  = snd.SendClientScanExcludeToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bUSBWL = snd.SendClientUsbWhitelistToServer((LPTSTR)(LPCTSTR)strComputerID);
+	// Interface list 1.4: clientScanStatus whiteListCountBody (no ScanStatus), gated by whitelist data ready
+	BOOL bWLCount = TRUE;
+	if (m_bWhiteListCountReport) bWLCount = snd.SendClientScanStatusWhiteListCountToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bUDisk = snd.SendClientUDiskToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bWiFi  = snd.SendClientWiFiToServer((LPTSTR)(LPCTSTR)strComputerID);
 	BOOL bIll   = snd.SendClientIllegalConnectToServer((LPTSTR)(LPCTSTR)strComputerID);
@@ -13698,7 +13702,7 @@ BOOL CWLServerTestDlg::UploadAllCfgModulesToServer(CSendInfoToServer& snd,
 	BOOL bBackup= snd.SendClientBackupToServer((LPTSTR)(LPCTSTR)strComputerID);
 
 	WriteInfo(_T("[CFG-UPLOAD] full upload computerID=%s ip=%s ret=%d"), strComputerID.GetString(), strClientIP.GetString(), nRet);
-	return (nRet == CFG_UPLOAD_RET_OK && bFP && bReg && bProc && bMac && bTP && bTPath && bTZ && bFPE && bRPE && bUser && bOSRes && bScan && bUSBWL && bUDisk && bWiFi && bIll && bFW && bBase && bUK && bMacDom && bThreat && bWS && bWSR && bMacExc && bTrSgn && bVUpg && bSurv && bDGuard && bBackup);
+	return (nRet == CFG_UPLOAD_RET_OK && bFP && bReg && bProc && bMac && bTP && bTPath && bTZ && bFPE && bRPE && bUser && bOSRes && bScan && bUSBWL && bUDisk && bWiFi && bIll && bFW && bBase && bUK && bMacDom && bThreat && bWS && bWSR && bMacExc && bTrSgn && bVUpg && bSurv && bDGuard && bBackup && bWLCount);
 }
 
 void CWLServerTestDlg::UploadClientConfigForClient(client& cclient)

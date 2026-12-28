@@ -3571,7 +3571,26 @@ BOOL CSendInfoToServer::SendClientTrustPathToServer(LPTSTR lpComputerID)
 static const WCHAR URL_TRUSTZONE_CONFIG[] = L"https://%s:%d/USM/trustZoneCfg.do";
 static const WCHAR URL_CLIENT_SYC_REG_EXP_RULE[] = L"https://%s:%d/USM/clientSycRegExpRule.do";
 static const WCHAR URL_SYNC_SURVEIL_LINUX[] = L"https://%s:%d/USM/ieg/ransonwareDetect.do";
+static const WCHAR URL_CLIENT_SCAN_STATUS[] = L"https://%s:%d/USM/clientScanStatus.do";
 // Trust zone V2 (Windows): CMDID 292, CMDVER 2, Operation=replace, rules+limitedTrust
+// clientScanStatus whiteListCountBody (interface list 1.4): WLFileCount/Time/WlTimeStamp only, no ScanStatus
+// CMDID is not specified by the interface list yet -> 0 = pending platform confirmation.
+BOOL CSendInfoToServer::SendClientScanStatusWhiteListCountToServer(LPTSTR lpComputerID)
+{
+    BOOL bRet = FALSE;
+    WCHAR url[256] = {0};
+    _snwprintf_s(url, sizeof(url)/sizeof(url[0]), _TRUNCATE, URL_CLIENT_SCAN_STATUS, m_strServerIP, _ttoi(m_strServerPort));
+    CString sTime = CTime::GetCurrentTime().Format(_T("%Y-%m-%d %H:%M:%S"));
+    std::string sBody = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) +
+        "\",\"CMDTYPE\":150,\"CMDID\":0,\"CMDContent\":{\"whiteListCountBody\":{\"WLFileCount\":1,\"Time\":\"" +
+        std::string((LPCSTR)CStringA(sTime)) + "\",\"WlTimeStamp\":\"" + std::string((LPCSTR)CStringA(sTime)) + "\"}}}";
+    char* pResult = NULL;
+    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    WriteInfo(_T("[POLICY-UPLOAD] ScanStatus.WhiteListCount computerID=%s ret=%d (CMDID 0 pending platform confirm)"), lpComputerID, bRet);
+    if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
+    return bRet;
+}
+
 BOOL CSendInfoToServer::SendClientTrustZoneToServer(LPTSTR lpComputerID)
 {
     BOOL bRet = FALSE;

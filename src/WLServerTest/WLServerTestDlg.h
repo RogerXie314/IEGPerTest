@@ -287,6 +287,7 @@ public:
     CStatic     m_stCfgUploadStat;    // ?????????????
     volatile BOOL m_bAutoUploadCfgChecked;  // ???????????žD??????UI ????????
 	volatile BOOL m_bOnlineNicReport;   // online NIC UP (CMDVER=4) report per online edge, default TRUE
+	volatile BOOL m_bWhiteListCountReport;   // clientScanStatus whiteListCountBody gate, default TRUE
 
     // --- cfg upload retry thread (t6) ---
     volatile BOOL m_bCfgRetryThreadRunning;
