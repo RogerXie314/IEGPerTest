@@ -9954,6 +9954,8 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 			sHbTip.Format(_T("心跳未启动：本次请求 %d 台，但已注册且未发心跳的客户端只有 %d 台。"),
 				iNeedHB_ClientCount, (int)g_nHeartBeatNotSending_ClientCount);
 			ToolLog(sHbTip);
+			if (g_nHeartBeatNotSending_ClientCount == 0)
+				ToolLog(_T("提示：本机当前没有可发心跳的客户端。若为覆盖升级后首次启动且 ini 无上次注册信息，请先在「注册」页注册一次；注册成功会写入 ini，之后再升级可直接开始心跳。"));
 		}
 
 
@@ -14486,14 +14488,26 @@ void CWLServerTestDlg::RestoreClientsFromIni()
 {
 	// v38: 版本切换无缝续跑——ini 里有上次注册信息（前缀/起始IP/起始编号/台数），启动时恢复客户端对象与计数，
 	// 使覆盖升级后直接点「开始心跳」即可全部上线，无需重新注册。
-	if (!g_vecAllClientObjects.empty()) return;
+	if (!g_vecAllClientObjects.empty())
+	{
+		DebugTrace("RESTORE SKIP: client vector already populated");
+		return;
+	}
 	CProfileConfig* p = CProfileConfig::GetProfileConfigInstance();
 	int nCount = p->ReadTotalClientCount_FromIni();
 	CString sPrefix = p->ReadEachClientIdPrefix_FromIni();
 	CString sStartIp = p->ReadClientStartIp_FromIni();
 	CString sStartNum = p->ReadClientStartNum_FromIni();
 	int nStartNum = _ttoi(sStartNum);
-	if (nCount <= 0 || sPrefix.IsEmpty() || sStartIp.IsEmpty() || nStartNum <= 0) return;
+	if (nCount <= 0 || sPrefix.IsEmpty() || sStartIp.IsEmpty() || nStartNum <= 0)
+	{
+		CString sWhy;
+		sWhy.Format(_T("[RESTORE] 未恢复：ini 缺少完整注册信息（count=%d prefix=「%s」 startIp=「%s」 startNum=%d）。旧版本注册时未写入该信息，请先在本机「注册」一次；注册成功后会自动写入，之后再覆盖升级即可直接开始心跳。"),
+			nCount, (LPCTSTR)sPrefix, (LPCTSTR)sStartIp, nStartNum);
+		ToolLog(sWhy);
+		CStringA saWhy; saWhy.Format("RESTORE SKIP: count=%d", nCount); DebugTrace(saWhy);
+		return;
+	}
 	int ip0 = 0, ip1 = 0, ip2 = 0, ip3 = 0;
 	if (_stscanf_s(sStartIp, _T("%d.%d.%d.%d"), &ip0, &ip1, &ip2, &ip3) != 4) return;
 	int nRestored = 0;
