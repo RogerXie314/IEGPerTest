@@ -624,24 +624,79 @@ void CMultiHostCtrlDlg::OnCollect()
     }
 }
 
-static size_t sCmdBufLen(const CString& sPy, const CString& sArgs)
+static bool sFileExists(const CString& sPath)
 {
-    return (size_t)(sPy.GetLength() + sArgs.GetLength() + 32);
+    DWORD a = ::GetFileAttributes(sPath);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
-static void sCmdFill(std::vector<TCHAR>& cmd, LPCTSTR pszExe, const CString& sPy, const CString& sArgs)
+
+// 在 PATH 与常见安装目录中查找 Python（python.exe 优先，其次 py.exe -3）
+static bool FindPythonExe(CString& sExe, CString& sPreArgs)
 {
-    CString sCmd; sCmd.Format(_T("\"%s\" \"%s\" %s"), pszExe, (LPCTSTR)sPy, (LPCTSTR)sArgs);
-    cmd.assign(sCmd.GetLength() + 1, 0);
-    _tcscpy_s(&cmd[0], cmd.size(), (LPCTSTR)sCmd);
+    TCHAR buf[MAX_PATH] = { 0 };
+    if (::SearchPath(NULL, _T("python.exe"), NULL, MAX_PATH, buf, NULL) && sFileExists(buf))
+    { sExe = buf; sPreArgs = _T(""); return true; }
+    if (::SearchPath(NULL, _T("py.exe"), NULL, MAX_PATH, buf, NULL) && sFileExists(buf))
+    { sExe = buf; sPreArgs = _T("-3"); return true; }
+
+    CString sRoots[] = {
+        _T("%LOCALAPPDATA%\\Programs\\Python\\Python*"),
+        _T("C:\\Python*"),
+        _T("%ProgramFiles%\\Python*")
+    };
+    for (int i = 0; i < 3; ++i)
+    {
+        TCHAR szExp[MAX_PATH * 2] = { 0 };
+        if (!::ExpandEnvironmentStrings(sRoots[i], szExp, MAX_PATH * 2)) continue;
+        CString sBase = szExp;
+        int p = sBase.ReverseFind(_T('\\'));
+        if (p < 0) continue;
+        sBase = sBase.Left(p + 1);
+        WIN32_FIND_DATA fd = { 0 };
+        HANDLE h = ::FindFirstFile(szExp, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        CString sBest; int nBest = -1;
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            CString sName = fd.cFileName;
+            CString sDigits;
+            for (int k = 0; k < sName.GetLength(); ++k)
+                if (_istdigit(sName[k])) sDigits += sName[k];
+            CString sFull = sBase + sName + _T("\\python.exe");
+            if (sFileExists(sFull) && _ttoi(sDigits) > nBest) { nBest = _ttoi(sDigits); sBest = sFull; }
+        } while (::FindNextFile(h, &fd));
+        ::FindClose(h);
+        if (!sBest.IsEmpty()) { sExe = sBest; sPreArgs = _T(""); return true; }
+    }
+    return false;
+}
+
+// 读文件末尾（把脚本 stderr 显示到事件流）
+static void ReadFileTail(const CString& sPath, CString& sTail, int nMax)
+{
+    sTail.Empty();
+    CFile f; CFileException e;
+    if (!f.Open(sPath, CFile::modeRead | CFile::shareDenyNone, &e)) return;
+    ULONGLONG nLen = f.GetLength();
+    ULONGLONG nRead = nLen > (ULONGLONG)nMax ? (ULONGLONG)nMax : nLen;
+    f.Seek(nLen - nRead, CFile::begin);
+    std::vector<char> buf((size_t)nRead + 1, 0);
+    UINT n = f.Read(&buf[0], (UINT)nRead);
+    f.Close();
+    CStringA sA(&buf[0], n);
+    sTail = CString(sA);
+    sTail.Replace(_T("\r"), _T(" "));
+    sTail.Replace(_T("\n"), _T(" "));
+    sTail.Trim();
 }
 
 void CMultiHostCtrlDlg::OnExport()
 {
     if (m_nMergedRows <= 0) { AppendEvent(_T("尚无可导出台账，请先点「日志汇总」。")); return; }
 
-    CString sDir = ExeDir() + _T("\stats");
+    CString sDir = ExeDir() + _T("\\stats");
     ::CreateDirectory(sDir, NULL);
-    CString sSum = sDir + _T("\summary.txt");
+    CString sSum = sDir + _T("\\summary.txt");
     FILE* fp = NULL;
     if (_tfopen_s(&fp, sSum, _T("w")) == 0 && fp != NULL)
     {
@@ -654,35 +709,56 @@ void CMultiHostCtrlDlg::OnExport()
         fclose(fp);
     }
 
-    // v36: 导出后直接调用 report_gen.py 生成可见报告（xlsx + report.html）并打开
-    CString sPy = ExeDir() + _T("\tools\report_gen.py");
-    if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES) sPy = ExeDir() + _T("\report_gen.py");
+    // v39: 导出后直接调用本机 Python 生成报告（修正路径转义；不再只提示手工执行）
+    CString sPy = ExeDir() + _T("\\tools\\report_gen.py");
+    if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES) sPy = ExeDir() + _T("\\report_gen.py");
     if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES)
     {
-        AppendEvent(_T("已导出 merged_stats.csv、summary.txt；未找到 report_gen.py（应随包放在 exe 同级 tools 目录）。"));
+        CString sEvt;
+        sEvt.Format(_T("未找到 report_gen.py：已检查 %s\\tools\\report_gen.py 与 %s\\report_gen.py；csv/summary 已导出到 %s。"),
+            (LPCTSTR)ExeDir(), (LPCTSTR)ExeDir(), (LPCTSTR)sDir);
+        AppendEvent(sEvt);
         return;
     }
     CString sTgt; GetDlgItemText(IDC_MH_EDIT_TOTAL, sTgt);
-    CString sStats = sDir + _T("\merged_stats.csv");
-    CString sScn   = sDir + _T("\scenario.json");
+    CString sStats = sDir + _T("\\merged_stats.csv");
+    CString sScn   = sDir + _T("\\scenario.json");
     CString sArgs;
     sArgs.Format(_T("--stats \"%s\" --out \"%s\" --total %d"), (LPCTSTR)sStats, (LPCTSTR)sDir, _ttoi(sTgt));
     if (::GetFileAttributes(sScn) != INVALID_FILE_ATTRIBUTES)
         sArgs += CString(_T(" --scenario \"")) + sScn + _T("\"");
 
-    STARTUPINFO si = { sizeof(si) }; si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION pi = { 0 };
-    std::vector<TCHAR> cmd(sCmdBufLen(sPy, sArgs));
-    sCmdFill(cmd, _T("python"), sPy, sArgs);
-    BOOL bRun = ::CreateProcess(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
-    if (!bRun)
+    CString sPyExe, sPyPre;
+    if (!FindPythonExe(sPyExe, sPyPre))
     {
-        sCmdFill(cmd, _T("py"), sPy, sArgs);
-        bRun = ::CreateProcess(NULL, &cmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+        AppendEvent(_T("报告未生成：PATH 与常见安装目录均未找到 python.exe / py.exe；csv/summary 已导出到 stats 目录。"));
+        return;
     }
+
+    CString sOutLog = sDir + _T("\\report_stdout.txt");
+    CString sErrLog = sDir + _T("\\report_stderr.txt");
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+    STARTUPINFO si = { sizeof(si) };
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    HANDLE hOut = ::CreateFile(sOutLog, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE hErr = ::CreateFile(sErrLog, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    si.hStdOutput = hOut; si.hStdError = hErr; si.hStdInput = NULL;
+
+    CString sCmd;
+    sCmd.Format(_T("\"%s\" %s \"%s\" %s"), (LPCTSTR)sPyExe, (LPCTSTR)sPyPre, (LPCTSTR)sPy, (LPCTSTR)sArgs);
+    std::vector<TCHAR> cmd(sCmd.GetLength() + 1, 0);
+    _tcscpy_s(&cmd[0], cmd.size(), (LPCTSTR)sCmd);
+
+    PROCESS_INFORMATION pi = { 0 };
+    BOOL bRun = ::CreateProcess(NULL, &cmd[0], NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    DWORD dwSpawnErr = ::GetLastError();
+    if (hOut != INVALID_HANDLE_VALUE) ::CloseHandle(hOut);
+    if (hErr != INVALID_HANDLE_VALUE) ::CloseHandle(hErr);
     if (!bRun)
     {
-        CString sF; sF.Format(_T("报告生成失败：无法启动 Python（GetLastError=%lu）；csv/summary 已导出，可手工运行 tools\report_gen.py。"), ::GetLastError());
+        CString sF;
+        sF.Format(_T("报告生成失败：无法启动 Python（%s，GetLastError=%lu）；csv/summary 已导出。"), (LPCTSTR)sPyExe, dwSpawnErr);
         AppendEvent(sF);
         return;
     }
@@ -691,26 +767,28 @@ void CMultiHostCtrlDlg::OnExport()
     ::GetExitCodeProcess(pi.hProcess, &dwCode);
     ::CloseHandle(pi.hThread); ::CloseHandle(pi.hProcess);
 
-    CString sHtml = sDir + _T("\report.html");
+    CString sHtml = sDir + _T("\\report.html");
     if (dwWait == WAIT_TIMEOUT)
     {
-        AppendEvent(_T("报告生成超时（>180 秒）：脚本可能仍在运行，稍后打开 stats\report.html 查看。"));
+        AppendEvent(_T("报告生成超时（>180 秒）：脚本可能仍在运行，稍后打开 stats\\report.html 查看。"));
         return;
     }
-    if (::GetFileAttributes(sHtml) != INVALID_FILE_ATTRIBUTES)
+    if (dwCode == 0 && ::GetFileAttributes(sHtml) != INVALID_FILE_ATTRIBUTES)
     {
         CString sEvt;
-        sEvt.Format(_T("报告已生成：%s\report.html 与 性能测试报告_*.xlsx（脚本退出码 %lu），正在打开。"), (LPCTSTR)sDir, dwCode);
+        sEvt.Format(_T("报告已生成：%s\\report.html 与 性能测试报告_*.xlsx（%s 退出码 %lu），正在打开。"), (LPCTSTR)sDir, (LPCTSTR)sPyExe, dwCode);
         AppendEvent(sEvt);
         ::ShellExecute(NULL, _T("open"), sHtml, NULL, NULL, SW_SHOWNORMAL);
     }
     else
     {
+        CString sTail; ReadFileTail(sErrLog, sTail, 1200);
         CString sEvt;
-        sEvt.Format(_T("报告生成失败（脚本退出码 %lu）：请检查 Python/openpyxl 与 stats\merged_stats.csv 行数。"), dwCode);
+        sEvt.Format(_T("报告生成失败（退出码 %lu，Python=%s）。stderr：%s"), dwCode, (LPCTSTR)sPyExe, sTail.IsEmpty() ? _T("(空)") : (LPCTSTR)sTail);
         AppendEvent(sEvt);
     }
 }
+
 
 CString CMultiHostCtrlDlg::ExeDir()
 {
