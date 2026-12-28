@@ -8348,6 +8348,12 @@ unsigned int ThreadFunc_HeartbeatSend_New(PHB_SENDER_THREAD_ARG pHeapArgs) //lzq
 
 
 	}
+	{
+		CStringA sHbEnd;
+		sHbEnd.Format("HB THREAD END: clients=%d stop=%d active_left=%ld",
+			iThisThreadClientCount, g_bStopTask ? 1 : 0, g_nActiveHbThreads - 1);
+		DebugTrace(sHbEnd);
+	}
 	InterlockedDecrement(&g_nActiveHbThreads); // v16: all vector accesses done
 
 
