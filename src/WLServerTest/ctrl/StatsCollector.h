@@ -1,4 +1,10 @@
 #pragma once
+struct StatsSample
+{
+    int online, reg_ok, reg_fail, hb_sent, hb_ack, hb_fail;
+    long long cfg_sent, cfg_ok, cfg_partial, cfg_retry, cfg_fail;
+    long long log_sent, file_sent, policy_recv, policy_ack;
+};
 // 台账采集：按分钟写 CSV，字段与 tools/report_gen.py 对齐
 class CStatsCollector
 {
@@ -7,7 +13,7 @@ public:
 
     BOOL Begin(LPCTSTR pszDir, LPCTSTR pszHost, LPCTSTR pszScenario);
     void End();
-    void Sample(int nOnline, int nRegOk, int nHbSent, int nHbAck);
+    void Sample(const StatsSample& s);
     CString FilePath() const { return m_sPath; }
     int ReadLines(CStringArray& arr, int nMax);
 

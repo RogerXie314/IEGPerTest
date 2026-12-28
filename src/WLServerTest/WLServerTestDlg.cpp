@@ -295,6 +295,9 @@ int g_nCfgRetryBaseDelayMs = 1000;        // backoff base ms (INI overridable)
 volatile LONG64 g_nCfgUploadOk64    = 0;  // final upload ok count
 volatile LONG64 g_nCfgUploadFail64  = 0;  // final upload fail count
 volatile LONG64 g_nCfgUploadRetry64 = 0;  // total retry attempts count
+volatile LONG64 g_nHbSent64  = 0;  // 心跳请求次数
+volatile LONG64 g_nHbAck64   = 0;  // 心跳响应成功次数
+volatile LONG64 g_nRegFail64  = 0;  // 注册失败次数
 
 
 
@@ -6090,6 +6093,7 @@ void CWLServerTestDlg::OnBnClicked_RegisterClients() //lzq:????
                 if (m_bRemoteInvoke)
                 {
                     ++nRegFailThisRun;
+					InterlockedIncrement64(&g_nRegFail64);
                     CString sFailMsg;
 					sFailMsg.Format(_T("远程注册失败：%s / %s → 平台 %s:%s（检查平台地址、端口与网络；被控端可勾选 Debug 日志）"),
 						(LPCTSTR)szUniqueClientID, (LPCTSTR)szUniqueClientIP,
@@ -15060,12 +15064,33 @@ ULONGLONG CWLServerTestDlg::NowEpochMs()
 	return (li.QuadPart - 116444736000000000ULL) / 10000ULL;
 }
 
+StatsSample CWLServerTestDlg::BuildStatsSample(int nOnline, int nRegOk)
+{
+	StatsSample s;
+	s.online = nOnline;
+	s.reg_ok = nRegOk;
+	s.reg_fail = (int)g_nRegFail64;
+	s.hb_sent = (int)g_nHbSent64;
+	s.hb_ack = (int)g_nHbAck64;
+	s.hb_fail = (s.hb_sent > s.hb_ack) ? (s.hb_sent - s.hb_ack) : 0;
+	s.cfg_sent = (long long)g_nCfgUploadOk64 + (long long)g_nCfgUploadFail64;
+	s.cfg_ok = (long long)g_nCfgUploadOk64;
+	s.cfg_partial = (long long)g_nCfgUploadRetry64;
+	s.cfg_retry = (long long)g_nCfgUploadRetry64;
+	s.cfg_fail = (long long)g_nCfgUploadFail64;
+	s.log_sent = (long long)m_lMsgLogSuccessCount;
+	s.file_sent = (long long)m_lFileLog_WL_SuccessCount;
+	s.policy_recv = (long long)g_nPolicyRecv64;
+	s.policy_ack = (long long)g_nPolicyAckOk64;
+	return s;
+}
+
 void CWLServerTestDlg::LocalSampleStats()
 {
 	if (!m_bLocalSceneOn) return;
 	int nOnline = GetLocalClientCount();
 	int nReg = (int)g_nTotalRegistered_ClientCount;
-	CStatsCollector::Instance().Sample(nOnline, nReg, m_bLocalSceneOn ? 1 : 0, 0);
+	CStatsCollector::Instance().Sample(BuildStatsSample(nOnline, nReg));
 }
 
 void CWLServerTestDlg::SampleStats()
@@ -15095,7 +15120,7 @@ void CWLServerTestDlg::SampleStats()
 	}
 	nReg = _ttoi(sNum);
 
-	CStatsCollector::Instance().Sample(nOnline, nReg, m_bAgentRunning ? 1 : 0, 0);
+	CStatsCollector::Instance().Sample(BuildStatsSample(nOnline, nReg));
 }
 
 void CWLServerTestDlg::OnAgentArmed()

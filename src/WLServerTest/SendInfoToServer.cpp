@@ -1,6 +1,9 @@
 #include "StdAfx.h"
 #include "SendInfoToServer.h"
 
+extern volatile LONG64 g_nHbSent64;
+extern volatile LONG64 g_nHbAck64;
+
 // Global debug toggle
 BOOL g_bEnableDebugOutput = FALSE;
 
@@ -1123,8 +1126,10 @@ BOOL CSendInfoToServer::SendThreatLog_(client& curClient)
 	std::wstring wstrClientID = curClient.GetClientID();
 	strJson = cJson.HeartBeat_GetJson(wtrsComputerID, CMDTYPE_CMD, DATA_TO_SERVER_HEARTBEAT, _T("test.com"), iCpuUseValue, iMemoryUseValue, (LPCTSTR)m_WindowsOSVersion,wstrClientID, wstrClientIP);
 
+	InterlockedIncrement64(&g_nHbSent64);
 	if (CWLNetCommApi::instance()->pdoHeartBeat(url, strJson.c_str(), &retData))
 	{
+		InterlockedIncrement64(&g_nHbAck64);
 		bResult = TRUE;
 
 		if (NULL == retData)
@@ -1367,8 +1372,10 @@ BOOL CSendInfoToServer::SendHeartbeat(client& curClient)//lzq:https??????   ????
 	std::wstring wstrClientID = curClient.GetClientID();
 	strJson = cJson.HeartBeat_GetJson(wtrsComputerID, CMDTYPE_CMD, DATA_TO_SERVER_HEARTBEAT, _T("test.com"), iCpuUseValue, iMemoryUseValue, (LPCTSTR)m_WindowsOSVersion,wstrClientID, wstrClientIP);
 
+	InterlockedIncrement64(&g_nHbSent64);
 	if (CWLNetCommApi::instance()->pdoHeartBeat(url, strJson.c_str(), &retData))
 	{
+		InterlockedIncrement64(&g_nHbAck64);
 		bResult = TRUE;
 
 		if (NULL == retData)

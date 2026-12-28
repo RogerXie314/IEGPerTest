@@ -57,34 +57,51 @@ def load_scenario(path):
 
 def load_stats(path):
     rows = []
+    seen = set()
     with open(path, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
+            ts = (r.get("ts") or "").strip()
+            host = (r.get("host") or "").strip()
+            if not ts:
+                continue
+            key = (ts, host)
+            if key in seen:          # 同一时间点同一主机只保留一行，避免重复汇总
+                continue
+            seen.add(key)
             try:
                 rows.append({
-                    "ts": r.get("ts", ""),
+                    "ts": ts, "host": host,
+                    "scenario": (r.get("scenario") or "").strip(),
                     "online": int(float(r.get("online") or 0)),
                     "reg_ok": int(float(r.get("reg_ok") or 0)),
                     "reg_fail": int(float(r.get("reg_fail") or 0)),
                     "hb_sent": int(float(r.get("hb_sent") or 0)),
                     "hb_ack": int(float(r.get("hb_ack") or 0)),
+                    "hb_fail": int(float(r.get("hb_fail") or 0)),
                     "cfg_sent": int(float(r.get("cfg_sent") or 0)),
                     "cfg_ok": int(float(r.get("cfg_ok") or 0)),
                     "cfg_partial": int(float(r.get("cfg_partial") or 0)),
+                    "cfg_retry": int(float(r.get("cfg_retry") or 0)),
+                    "cfg_fail": int(float(r.get("cfg_fail") or 0)),
                     "log_sent": int(float(r.get("log_sent") or 0)),
                     "file_sent": int(float(r.get("file_sent") or 0)),
+                    "policy_recv": int(float(r.get("policy_recv") or 0)),
+                    "policy_ack": int(float(r.get("policy_ack") or 0)),
                 })
             except (TypeError, ValueError):
                 continue
-    rows.sort(key=lambda x: x["ts"])
+    rows.sort(key=lambda x: (x["ts"], x["host"]))
     return rows
 
 
 def aggregate(rows, target):
-    """按时间点聚合 5 台机器的计数。"""
+    """按时间点聚合多台机器的计数，并给出分主机明细。"""
+    KEYS = ("online", "reg_ok", "reg_fail", "hb_sent", "hb_ack", "hb_fail",
+            "cfg_sent", "cfg_ok", "cfg_partial", "cfg_retry", "cfg_fail",
+            "log_sent", "file_sent", "policy_recv", "policy_ack")
     by_ts = defaultdict(lambda: defaultdict(int))
     for r in rows:
-        for k in ("online", "reg_ok", "reg_fail", "hb_sent", "hb_ack",
-                  "cfg_sent", "cfg_ok", "cfg_partial", "log_sent", "file_sent"):
+        for k in KEYS:
             by_ts[r["ts"]][k] += r[k]
 
     series = [(ts, v) for ts, v in sorted(by_ts.items())]
@@ -102,15 +119,59 @@ def aggregate(rows, target):
     cfg_sent = total("cfg_sent")
     cfg_ready = (total("cfg_ok") + total("cfg_partial")) / cfg_sent * 100.0 if cfg_sent else 0.0
 
+    policy_recv, policy_ack = total("policy_recv"), total("policy_ack")
+    policy_rate = policy_ack / policy_recv * 100.0 if policy_recv else 0.0
+
+    # EPS 用相邻采样的真实间隔计算，不假定 60 秒
+    def parse_ts(s):
+        try:
+            return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return None
+    eps_series = []
     eps_peak = 0.0
-    logs = [(ts, v["log_sent"]) for ts, v in series]
-    for i in range(1, len(logs)):
-        delta = logs[i][1] - logs[i - 1][1]
-        if delta > 0:
-            eps_peak = max(eps_peak, delta / 60.0)
+    prev = None
+    for ts, v in series:
+        if prev is not None:
+            dt = None
+            a, b = parse_ts(prev[0]), parse_ts(ts)
+            if a and b:
+                dt = (b - a).total_seconds()
+            if dt and dt > 0:
+                d = v["log_sent"] - prev[1]
+                eps = (d / dt) if d > 0 else 0.0
+                eps_series.append((ts, round(eps, 1)))
+                if eps > eps_peak:
+                    eps_peak = eps
+        prev = (ts, v["log_sent"])
+
+    # 分主机明细：在线取峰值，计数取该主机总和
+    per_host = {}
+    for r in rows:
+        h = per_host.setdefault(r["host"], {"online_peak": 0, "reg_ok": 0, "reg_fail": 0,
+                                            "hb_sent": 0, "hb_ack": 0, "cfg_sent": 0,
+                                            "cfg_ok": 0, "cfg_fail": 0,
+                                            "log_sent": 0, "file_sent": 0,
+                                            "policy_recv": 0, "policy_ack": 0})
+        h["online_peak"] = max(h["online_peak"], r["online"])
+        for k in ("reg_ok", "reg_fail", "hb_sent", "hb_ack", "cfg_sent", "cfg_ok",
+                  "cfg_fail", "log_sent", "file_sent", "policy_recv", "policy_ack"):
+            h[k] += r[k]
+
+    # 数据质量：全 0 的计数类字段标注为未采集，不冒充 0
+    missing = []
+    if hb_sent == 0:
+        missing.append("心跳请求/应答（hb_sent/hb_ack）")
+    if cfg_sent == 0:
+        missing.append("配置下发（cfg_sent/cfg_ok/cfg_fail）")
+    if total("log_sent") == 0:
+        missing.append("日志上报（log_sent）")
+    if total("file_sent") == 0:
+        missing.append("文件上传（file_sent）")
 
     tgt = target or (online_peak if online_peak else 0)
     online_rate = online_peak / tgt * 100.0 if tgt else 0.0
+    eps_avg = (sum(v for _, v in eps_series) / len(eps_series)) if eps_series else 0.0
 
     return {
         "online_peak": online_peak,
@@ -118,8 +179,21 @@ def aggregate(rows, target):
         "reg_rate": reg_rate,
         "hb_rate": hb_rate,
         "cfg_ready": cfg_ready,
+        "policy_rate": policy_rate,
         "eps_peak": eps_peak,
+        "eps_avg": eps_avg,
+        "hb_sent_total": hb_sent,
+        "hb_ack_total": hb_ack,
+        "cfg_sent_total": cfg_sent,
+        "cfg_fail_total": total("cfg_fail"),
+        "log_total": total("log_sent"),
+        "file_total": total("file_sent"),
+        "policy_recv_total": policy_recv,
+        "policy_ack_total": policy_ack,
         "online_series": [(ts, v["online"]) for ts, v in series],
+        "eps_series": eps_series,
+        "per_host": per_host,
+        "missing": missing,
         "rows": len(rows),
         "first_ts": rows[0]["ts"] if rows else "",
         "last_ts": rows[-1]["ts"] if rows else "",
@@ -132,7 +206,15 @@ KPI_ROWS = [
     ("注册成功率（%）", "reg_rate", "{:.1f}", "--"),
     ("心跳应答率（%）", "hb_rate", "{:.1f}", "--"),
     ("配置就绪度（%）", "cfg_ready", "{:.1f}", "--"),
-    ("日志 EPS 峰值", "eps_peak", "{:.0f}", "--"),
+    ("日志 EPS 峰值", "eps_peak", "{:.1f}", "--"),
+    ("日志 EPS 均值", "eps_avg", "{:.1f}", "--"),
+    ("心跳请求（次）", "hb_sent_total", "{:.0f}", "--"),
+    ("心跳应答（次）", "hb_ack_total", "{:.0f}", "--"),
+    ("配置下发（份）", "cfg_sent_total", "{:.0f}", "--"),
+    ("配置失败（份）", "cfg_fail_total", "{:.0f}", "--"),
+    ("日志总量（条）", "log_total", "{:.0f}", "--"),
+    ("文件上传（份）", "file_total", "{:.0f}", "--"),
+    ("策略回执率（%）", "policy_rate", "{:.1f}", "--"),
 ]
 
 
@@ -233,7 +315,7 @@ def write_xlsx(agg, scn, out_path, font_note, ts_label):
     return True
 
 
-def svg_polyline(series, width=760, height=220):
+def svg_polyline(series, width=760, height=220, label="在线数"):
     if not series:
         return "<p>无数据</p>"
     vals = [v for _, v in series]
@@ -248,14 +330,14 @@ def svg_polyline(series, width=760, height=220):
         pts.append("{:.1f},{:.1f}".format(x, y))
     return (
         '<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
-        'xmlns="http://www.w3.org/2000/svg" role="img" aria-label="在线数曲线">'
+        'xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{label}曲线">'
         '<rect x="0" y="0" width="{w}" height="{h}" fill="#fafafa" stroke="#ddd"/>'
         '<polyline fill="none" stroke="#1f6fd0" stroke-width="2" points="{p}"/>'
-        '<text x="8" y="16" font-size="12" fill="#666">在线数（峰值 {vm}）</text>'
+        '<text x="8" y="16" font-size="12" fill="#666">{label}（峰值 {vm}）</text>'
         '<text x="8" y="{h2}" font-size="11" fill="#999">{t0}</text>'
         '<text x="{w3}" y="{h2}" font-size="11" fill="#999">{t1}</text>'
         '</svg>'
-    ).format(w=width, h=height, p=" ".join(pts), vm=vmax, h2=height - 8,
+    ).format(w=width, h=height, p=" ".join(pts), vm=vmax, label=label, h2=height - 8,
              t0=series[0][0], t1=series[-1][0], w3=width - 150)
 
 
@@ -304,6 +386,25 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font):
             chart_html += ('<p class="warn">未检测到中文字体，图表中文可能显示为方块；'
                            '建议安装 Microsoft YaHei 后重跑。</p>')
 
+    eps_html = (svg_polyline(agg["eps_series"], label="日志 EPS")
+                if agg.get("eps_series") else '<p class="note">无 EPS 数据（日志计数未变化或采样不足）。</p>')
+
+    host_rows = []
+    for hname, h in sorted(agg.get("per_host", {}).items()):
+        host_rows.append(
+            "<tr><td>{}</td><td class='v'>{}</td><td class='v'>{}/{}</td>"
+            "<td class='v'>{}/{}</td><td class='v'>{}/{}/{}</td>"
+            "<td class='v'>{}</td><td class='v'>{}</td><td class='v'>{}/{}</td></tr>".format(
+                hname, h["online_peak"], h["reg_ok"], h["reg_fail"],
+                h["hb_sent"], h["hb_ack"], h["cfg_sent"], h["cfg_ok"], h["cfg_fail"],
+                h["log_sent"], h["file_sent"], h["policy_recv"], h["policy_ack"]))
+    host_html = "\n".join(host_rows)
+
+    miss_html = ""
+    if agg.get("missing"):
+        miss_html = ('<p class="warn">未采集字段（计数全 0，按缺失标注、不冒充 0）：'
+                     + "、".join(agg["missing"]) + "</p>")
+
     html = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>万点IEG 性能测试报告 - {name}</title>
@@ -326,10 +427,19 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </tbody></table>
 <h2 style="font-size:16px;margin:22px 0 8px">在线数曲线</h2>
 {chart}
-<p class="note">本报告只呈现实测值与参考值，不作通过/失败判定；结论由执行人结合平台界面观察填写。</p>
+<h2 style="font-size:16px;margin:22px 0 8px">日志 EPS 曲线</h2>
+{eps}
+<h2 style="font-size:16px;margin:22px 0 8px">分主机明细</h2>
+<table><thead><tr><th>主机</th><th>在线峰值</th><th>注册 成功/失败</th><th>心跳 请求/应答</th><th>配置 下发/成功/失败</th><th>日志（条）</th><th>文件（份）</th><th>策略 接收/回执</th></tr></thead>
+<tbody>
+{hosts}
+</tbody></table>
+{miss}
+<p class="note">本报告只呈现实测值与参考值，不作通过/失败判定；结论由执行人结合平台界面观察填写。台账按（时间, 主机）去重，EPS 用相邻采样真实间隔计算。</p>
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
-        t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html)
+        t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
+        eps=eps_html, hosts=host_html, miss=miss_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)

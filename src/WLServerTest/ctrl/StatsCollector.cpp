@@ -61,22 +61,24 @@ void CStatsCollector::WriteHeader()
     if (m_fp == NULL) return;
     fputs("ts,host,scenario,online,reg_ok,reg_fail,hb_sent,hb_ack,hb_fail,"
           "cfg_sent,cfg_ok,cfg_partial,cfg_retry,cfg_fail,log_sent,file_sent,"
-          "threads,handles,cpu,mem_mb\r\n", m_fp);
+          "policy_recv,policy_ack,threads,handles,cpu,mem_mb\r\n", m_fp);
     fflush(m_fp);
     m_bHeader = TRUE;
 }
 
-void CStatsCollector::Sample(int nOnline, int nRegOk, int nHbSent, int nHbAck)
+void CStatsCollector::Sample(const StatsSample& s)
 {
     ::EnterCriticalSection(&m_cs);
     if (m_fp != NULL)
     {
         if (!m_bHeader) WriteHeader();
-
         CStringA line;
-        line.Format("%s,%s,%s,%d,%d,0,%d,%d,0,0,0,0,0,0,0,0,0,0,0,0\r\n",
+        line.Format("%s,%s,%s,%d,%d,%d,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d\r\n",
                     (LPCSTR)CT2A(NowStamp()), (LPCSTR)CT2A(m_sHost), (LPCSTR)CT2A(m_sScenario),
-                    nOnline, nRegOk, nHbSent, nHbAck);
+                    s.online, s.reg_ok, s.reg_fail, s.hb_sent, s.hb_ack, s.hb_fail,
+                    s.cfg_sent, s.cfg_ok, s.cfg_partial, s.cfg_retry, s.cfg_fail,
+                    s.log_sent, s.file_sent, s.policy_recv, s.policy_ack,
+                    0, 0, 0, 0);
         fputs((LPCSTR)line, m_fp);
         fflush(m_fp);
     }
