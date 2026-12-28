@@ -9845,6 +9845,10 @@ void CWLServerTestDlg::OnBnClickedButtonHeartbeat_AddTask()
 		g_nHeartBeatNotSending_ClientCount = nReg;
 		DebugTrace("HB STATE RESET: no active HB thread, sending flags cleared");
 	}
+	// v39: 无可发心跳客户端时自动从 ini 恢复（覆盖升级无缝续跑，无需重新注册）
+	if (g_nHeartBeatNotSending_ClientCount == 0)
+		RestoreClientsFromIni();
+
 
 
 
@@ -14545,6 +14549,58 @@ void CWLServerTestDlg::RestoreClientsFromIni()
 }
 
 
+int CWLServerTestDlg::EnsureClientsFromParams(LPCTSTR szPrefix, LPCTSTR szStartIp, int nStartNo, int nCount)
+{
+	// v39: 无缝续跑——按参数在本地重建已注册客户端对象（不调用注册接口）。
+	// ComputerID 由 ClientID 确定性生成、心跳载荷不含 DevID，平台按 ClientID 识别，
+	// 故平台已注册的客户端重建后可直接续心跳，无需重新注册。幂等：已存在的 ClientID 跳过。
+	if (szPrefix == NULL || szStartIp == NULL || nCount <= 0 || nStartNo <= 0) return 0;
+	CString sPrefix(szPrefix), sStartIp(szStartIp);
+	if (sPrefix.IsEmpty() || sStartIp.IsEmpty()) return 0;
+	int ip0 = 0, ip1 = 0, ip2 = 0, ip3 = 0;
+	if (_stscanf_s(sStartIp, _T("%d.%d.%d.%d"), &ip0, &ip1, &ip2, &ip3) != 4) return 0;
+	CProfileConfig* pCfg = CProfileConfig::GetProfileConfigInstance();
+	CSingleLock lk(&g_csVecClients, TRUE);
+	int nAdded = 0;
+	for (int i = 0; i < nCount; ++i)
+	{
+		CString sIdx; sIdx.Format(_T("%04d"), nStartNo + i);
+		CString sId = sPrefix + sIdx;
+		BOOL bExist = FALSE;
+		for (int k = 0; k < (int)g_vecAllClientObjects.size(); ++k)
+			if (g_vecAllClientObjects[k].GetClientID() == sId) { bExist = TRUE; break; }
+		if (bExist) continue;
+		int n3 = (ip3 + i) % 256; int nCarry = (ip3 + i) / 256;
+		int n2 = (ip2 + nCarry) % 256; nCarry = (ip2 + nCarry) / 256;
+		int n1 = (ip1 + nCarry) % 256; nCarry = (ip1 + nCarry) / 256;
+		int n0 = ip0 + nCarry;
+		CString sIp; sIp.Format(_T("%d.%d.%d.%d"), n0, n1, n2, n3);
+		client c(sId, sIp);
+		c.Client_SetComputerID();
+		DWORD dwDev = pCfg->ReadDevID_FromIni(c.GetClientID());
+		if (dwDev != 0) c.SetDevID(dwDev);
+		c.Set_IsSendingHeartBeat(FALSE);
+		g_vecAllClientObjects.push_back(c);
+		g_nTotalRegistered_ClientCount++;
+		g_nHeartBeatNotSending_ClientCount++;
+		g_nMsgLogNotSending_ClientCount++;
+		g_nFileLogNotSending_ClientCount++;
+		++nAdded;
+	}
+	lk.Unlock();
+	if (nAdded > 0)
+	{
+		CString s; s.Format(_T("已按参数重建 %d 台已注册客户端（%s%04d 起，起始IP %s），可直接「开始心跳」，无需重新注册。"),
+			nAdded, (LPCTSTR)sPrefix, nStartNo, (LPCTSTR)sStartIp);
+		AppendLogOutput(s);
+		CStringA saP((LPCTSTR)sPrefix); CStringA saI((LPCTSTR)sStartIp); CStringA sa;
+		sa.Format("ENSURE CLIENTS: %d prefix=%s startNo=%d startIp=%s", nAdded, (LPCSTR)saP, nStartNo, (LPCSTR)saI);
+		DebugTrace(sa);
+	}
+	return nAdded;
+}
+
+
 void CWLServerTestDlg::StopLocalScene()
 {
 	// v36: 场景与本机日志任务分开停——只起日志时 m_bLocalSceneOn 为 FALSE，
@@ -14953,6 +15009,17 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			m_comHB_Interval.AddString(sH);
 			m_comHB_Interval.SetCurSel(0);
 		}
+		// v39: 升级后若无已注册客户端，按控制台下发的注册参数本地重建（无需重新注册）
+		if (g_vecAllClientObjects.empty() || g_nTotalRegistered_ClientCount == 0)
+		{
+			CString sPfHb = pMsg->Get(_T("prefix"));
+			CString sIpHb = pMsg->Get(_T("start_ip"));
+			int nNoHb = pMsg->GetInt(_T("start_no"), 0);
+			int nCntHb = pMsg->GetInt(_T("count"), 0);
+			if (!sPfHb.IsEmpty() && !sIpHb.IsEmpty() && nNoHb > 0 && nCntHb > 0)
+				EnsureClientsFromParams((LPCTSTR)sPfHb, (LPCTSTR)sIpHb, nNoHb, nCntHb);
+		}
+
 		CWnd* pHbBtn = GetDlgItem(IDC_BUTTON_HEARTBEAT_AddTask);
 		BOOL bHbBusy = (g_nActiveHbThreads > 0);
 		reply.m_type = _T("ack");
