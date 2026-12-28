@@ -88,6 +88,9 @@ def load_stats(path):
                     "file_sent": int(float(r.get("file_sent") or 0)),
                     "policy_recv": int(float(r.get("policy_recv") or 0)),
                     "policy_ack": int(float(r.get("policy_ack") or 0)),
+                    "policy_instr": int(float(r.get("policy_instr") or 0)),
+                    "policy_exec_ok": int(float(r.get("policy_exec_ok") or 0)),
+                    "policy_exec_fail": int(float(r.get("policy_exec_fail") or 0)),
                 })
             except (TypeError, ValueError):
                 continue
@@ -99,7 +102,7 @@ def aggregate(rows, target):
     """按时间点聚合多台机器的计数，并给出分主机明细。"""
     KEYS = ("online", "reg_ok", "reg_fail", "hb_sent", "hb_ack", "hb_fail",
             "cfg_sent", "cfg_ok", "cfg_partial", "cfg_retry", "cfg_fail",
-            "log_sent", "file_sent", "policy_recv", "policy_ack")
+            "log_sent", "file_sent", "policy_recv", "policy_ack", "policy_instr", "policy_exec_ok", "policy_exec_fail")
     by_ts = defaultdict(lambda: defaultdict(int))
     for r in rows:
         for k in KEYS:
@@ -212,6 +215,10 @@ def aggregate(rows, target):
     online_rate = online_peak / tgt * 100.0 if tgt else 0.0
     eps_avg = (sum(v for _, v in eps_series) / len(eps_series)) if eps_series else 0.0
 
+    pol = {"recv": policy_recv, "ack": policy_ack,
+           "instr": total("policy_instr"), "ok": total("policy_exec_ok"), "fail": total("policy_exec_fail")}
+    pol["rate"] = (pol["ok"] / (pol["ok"] + pol["fail"]) * 100.0) if (pol["ok"] + pol["fail"]) else None
+
     return {
         "online_peak": online_peak,
         "online_rate": online_rate,
@@ -234,6 +241,7 @@ def aggregate(rows, target):
         "per_host": per_host,
         "missing": missing,
         "biz": biz,
+        "policy": pol,
         "rows": len(rows),
         "first_ts": rows[0]["ts"] if rows else "",
         "last_ts": rows[-1]["ts"] if rows else "",
@@ -522,6 +530,21 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
         "<p class='note'>失败原因下钻与日志通道×内容类别矩阵未采集（待分类计数与 TD-002/005/006）；"
         "P95 耗时待有真实响应计时后补。缺失业务显式标「未采集」，不冒充 0。</p>").format("".join(biz_rows))
 
+    # TD-005: 策略对账（工具侧；平台审计未采集）
+    pol = agg.get("policy", {})
+    def _pol_cell(x, pct=False):
+        if x is None:
+            return "<td class='v na'>未采集</td>"
+        return "<td class='v'>{}</td>".format(("%.1f" % x) if pct else "{:,}".format(x))
+    pol_html = (
+        "<table><thead><tr><th>接收</th><th>回执</th><th>指令数</th>"
+        "<th>回执成功</th><th>回执失败</th><th>回执成功率(%)</th></tr></thead><tbody><tr>"
+        "{}{}{}{}{}{}</tr></tbody></table>"
+        "<p class='note'>平台侧审计未采集：TD-001 已采集平台原始日志，审计/入库命中解析未实现；"
+        "客户端落地（clientcfgs）待平台字段确认。缺失项标「未采集」，不冒充 0。</p>").format(
+        _pol_cell(pol.get("recv")), _pol_cell(pol.get("ack")), _pol_cell(pol.get("instr")),
+        _pol_cell(pol.get("ok")), _pol_cell(pol.get("fail")), _pol_cell(pol.get("rate"), True))
+
     # 平台侧日志（TD-001）
     if not plat:
         plat_html = ('<p class="warn">平台侧日志未采集：未配置 tools/platform_ssh.json，'
@@ -570,6 +593,8 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </tbody></table>
 <h2 style="font-size:16px;margin:22px 0 8px">业务总览（TD-004）</h2>
 {biz}
+<h2 style="font-size:16px;margin:22px 0 8px">策略对账（TD-005）</h2>
+{policy}
 <h2 style="font-size:16px;margin:22px 0 8px">在线数曲线</h2>
 {chart}
 <h2 style="font-size:16px;margin:22px 0 8px">日志 EPS 曲线</h2>
@@ -586,7 +611,7 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
         t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
-        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html)
+        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html, policy=pol_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)

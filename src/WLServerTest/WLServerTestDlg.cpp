@@ -297,6 +297,9 @@ volatile LONG64 g_nCfgUploadFail64  = 0;  // final upload fail count
 volatile LONG64 g_nCfgUploadRetry64 = 0;  // total retry attempts count
 volatile LONG64 g_nHbSent64  = 0;  // 心跳请求次数
 volatile LONG64 g_nHbAck64   = 0;  // 心跳响应成功次数
+extern volatile LONG64 g_nPolicyInstr64;
+extern volatile LONG64 g_nPolicyExecOk64;
+extern volatile LONG64 g_nPolicyExecFail64;
 volatile LONG64 g_nRegFail64  = 0;  // 注册失败次数
 
 
@@ -14671,6 +14674,9 @@ void CWLServerTestDlg::SendStatus()
 	msg.SetInt(_T("file_sent"),(int)m_lFileLog_WL_SuccessCount);
 	msg.SetInt64(_T("policy_recv"), (__int64)g_nPolicyRecv64);   // v35
 	msg.SetInt64(_T("policy_ack"),  (__int64)g_nPolicyAckOk64);
+	msg.SetInt64(_T("policy_instr"),    (__int64)g_nPolicyInstr64);
+	msg.SetInt64(_T("policy_exec_ok"),  (__int64)g_nPolicyExecOk64);
+	msg.SetInt64(_T("policy_exec_fail"),(__int64)g_nPolicyExecFail64);
 	CString sAgentPlat; m_ServerIPAddress.GetWindowText(sAgentPlat);
 	msg.Set(_T("plat"), sAgentPlat);
 	msg.Set(_T("task"), GetActiveTaskText());   // v34: 上报实际运行任务
@@ -15130,6 +15136,9 @@ StatsSample CWLServerTestDlg::BuildStatsSample(int nOnline, int nRegOk)
 	s.file_sent = (long long)m_lFileLog_WL_SuccessCount;
 	s.policy_recv = (long long)g_nPolicyRecv64;
 	s.policy_ack = (long long)g_nPolicyAckOk64;
+	s.policy_instr = (long long)g_nPolicyInstr64;
+	s.policy_exec_ok = (long long)g_nPolicyExecOk64;
+	s.policy_exec_fail = (long long)g_nPolicyExecFail64;
 	return s;
 }
 

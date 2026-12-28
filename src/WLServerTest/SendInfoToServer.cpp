@@ -3,6 +3,9 @@
 
 extern volatile LONG64 g_nHbSent64;
 extern volatile LONG64 g_nHbAck64;
+volatile LONG64 g_nPolicyInstr64    = 0;   // policy instructions parsed (TD-005)
+volatile LONG64 g_nPolicyExecOk64   = 0;   // exec-result ack ok
+volatile LONG64 g_nPolicyExecFail64 = 0;   // exec-result ack fail
 
 // Global debug toggle
 BOOL g_bEnableDebugOutput = FALSE;
@@ -1452,6 +1455,7 @@ DWORD CSendInfoToServer::ParseRevData(std::string strJson)
 
 			CMDTYPE = root[i]["CMDTYPE"].asUInt();
 			CMDID = root[i]["CMDID"].asUInt();
+			::InterlockedIncrement64(&g_nPolicyInstr64);
 
 			if (CMD_CLIENT_NOREGINFO == CMDID)
 			{
@@ -1469,17 +1473,21 @@ DWORD CSendInfoToServer::ParseRevData(std::string strJson)
 			{
 				if(!SendExecResult(CMDID, iResult, pResultJson))//NEVER
 				{
+					::InterlockedIncrement64(&g_nPolicyExecFail64);
 					WriteError(_T("CWLPolicyThread::MainThread: sendExecResult Failed, nPly=%d, iResult = %d, strReslutJson=%S"), CMDID, iResult, pResultJson);
 					continue;
 				}
+				::InterlockedIncrement64(&g_nPolicyExecOk64);
 			}
 			else
 			{
 				if(!SendExecResult(CMDID, iResult)) //??????¨°???????????????USM
 				{
+					::InterlockedIncrement64(&g_nPolicyExecFail64);
 					WriteError(_T("CWLPolicyThread::MainThread: sendExecResult Failed, nPly=%d, iResult=%d"), CMDID, iResult);
 					continue;
 				}
+				::InterlockedIncrement64(&g_nPolicyExecOk64);
 			}
 
 		}
