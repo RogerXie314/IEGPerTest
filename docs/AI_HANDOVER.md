@@ -51,7 +51,7 @@
 
 - **GBK+CRLF**：`WLServerTestDlg.cpp`/`MultiHostCtrlDlg.cpp`/`.rc` GBK，`resource.h` UTF-8；改写必须 decode('gbk') 后原地写回并 encode('gbk')；`check_source_encoding.py` 拦 `EF BF BD`/BOM。
 - **heredoc 反斜杠**：bash heredoc 传含 `\` 的 C++ 会被降级（`\\`→`\`），用 `chr(92)` 或占位符；否则 C2001/C1057。
-- **src/include 未跟踪**：在那里加常量他人构建必挂；常量放受跟踪 .cpp/.h（`638867d` 已按此修正）。
+- **src/include、src/common 未跟踪**（.gitignore:18 `src/*`）：在那里加常量/成员函数他人构建必挂；新增代码放受跟踪 .cpp/.h（`638867d` 常量、C+ HTTP 封装均放 SendInfoToServer.cpp）。
 - **宽/窄字符串核验**：`CStringA`/`DebugTrace(const char*)` 是 ASCII 窄串，exe 核验用 narrow bytes；`_T`/`CStringW` 才用 UTF-16。
 - **WPS 占用**：`待实现清单.md` 等被 WPS 打开时写失败，另存后改名或关闭 WPS。
 - **GitHub 推送抖动**：TLS/502 偶发，重试即可；批量 `push --delete` 含不存在 ref 会整批中止。

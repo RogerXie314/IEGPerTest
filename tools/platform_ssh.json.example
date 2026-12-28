@@ -3,5 +3,15 @@
   "user": "sysadmin",
   "password_env": "PLATFORM_SSH_PASSWORD",
   "key_file": "",
-  "hosts": ["192.168.123.49"]
+  "hosts": [
+    "192.168.123.49"
+  ],
+  "extra_paths": [],
+  "keywords": [
+    "clientScanStatus",
+    "trustZoneCfg",
+    "clientSycRegExpRule",
+    "policy",
+    "audit"
+  ]
 }

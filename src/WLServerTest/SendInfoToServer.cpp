@@ -33,8 +33,77 @@ static inline void DbgOutA(const char* psz) {
 #include "../WLNetComm/HttpClient.h"
 #include "SimulateJson.h"
 #include "../include/WLUtilities/WinUtils.h"
+#include <cstdio>
+#include <cstring>
+#include <wchar.h>
 
 extern BOOL g_bSamePath;
+
+// C+: HTTP failure / key-interface response evidence -> <module dir>\logs\http_fail.log
+// NOTE: src/common is gitignored/untracked; wrappers live here (tracked) as free functions.
+namespace {
+struct HttpLogCs { CRITICAL_SECTION cs; HttpLogCs(){ ::InitializeCriticalSection(&cs); } ~HttpLogCs(){ ::DeleteCriticalSection(&cs); } };
+HttpLogCs g_csHttpLog;
+void LogHttpLineW(LPCWSTR url, LPCSTR body, const char* tag)
+{
+	::EnterCriticalSection(&g_csHttpLog.cs);
+	WCHAR mod[MAX_PATH] = {0};
+	::GetModuleFileNameW(NULL, mod, MAX_PATH);
+	WCHAR* pSlash = wcsrchr(mod, L'\\');
+	if (pSlash) *pSlash = 0;
+	WCHAR dir[MAX_PATH] = {0};
+	swprintf_s(dir, L"%s\\logs", mod);
+	::CreateDirectoryW(dir, NULL);
+	WCHAR file[MAX_PATH] = {0};
+	swprintf_s(file, L"%s\\http_fail.log", dir);
+	WIN32_FILE_ATTRIBUTE_DATA fad;
+	if (::GetFileAttributesExW(file, GetFileExInfoStandard, &fad))
+	{
+		ULARGE_INTEGER sz; sz.LowPart = fad.nFileSizeLow; sz.HighPart = fad.nFileSizeHigh;
+		if (sz.QuadPart > 2ULL*1024*1024)
+		{
+			WCHAR oldf[MAX_PATH] = {0}; swprintf_s(oldf, L"%s\\http_fail.log.1", dir);
+			::DeleteFileW(oldf); ::MoveFileW(file, oldf);
+		}
+	}
+	SYSTEMTIME st; ::GetLocalTime(&st);
+	char u8[1024] = {0};
+	if (url) ::WideCharToMultiByte(CP_UTF8, 0, url, -1, u8, sizeof(u8)-1, NULL, NULL);
+	char snip[520] = {0};
+	if (body)
+	{
+		strncpy_s(snip, body, 511);
+		for (int i=0; snip[i]; ++i) if (snip[i]=='\r'||snip[i]=='\n'||snip[i]=='\t') snip[i]=' ';
+	}
+	FILE* f = NULL; _wfopen_s(&f, file, L"a, ccs=UTF-8");
+	if (f)
+	{
+		fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d | %s | %s | %s\n",
+			st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, tag ? tag : "-", u8, snip);
+		fclose(f);
+	}
+	::LeaveCriticalSection(&g_csHttpLog.cs);
+}
+}
+static BOOL PostLoggedApi(CWLNetCommApi* api, LPCWSTR url, LPCSTR body, LPSTR* resp)
+{
+	BOOL b = (api && api->pdoPost) ? api->pdoPost(url, body, resp) : FALSE;
+	if (!b) LogHttpLineW(url, (resp && *resp) ? *resp : body, "FAIL");
+	else if (url && (wcsstr(url, L"clientScanStatus") || wcsstr(url, L"trustZoneCfg") || wcsstr(url, L"clientSycRegExpRule") || wcsstr(url, L"hotplugDevLog")))
+		LogHttpLineW(url, (resp && *resp) ? *resp : "", "BIZ");
+	return b;
+}
+static BOOL PostLogged(LPCWSTR url, LPCSTR body, LPSTR* resp)
+{
+	return PostLoggedApi(CWLNetCommApi::instance(), url, body, resp);
+}
+static BOOL HeartBeatLogged(LPCWSTR url, LPCSTR body, LPSTR* resp)
+{
+	CWLNetCommApi* api = CWLNetCommApi::instance();
+	BOOL b = (api && api->pdoHeartBeat) ? api->pdoHeartBeat(url, body, resp) : FALSE;
+	if (!b) LogHttpLineW(url, (resp && *resp) ? *resp : body, "HBFAIL");
+	return b;
+}
 
 // Helper: inject "ComputerIP":"xxx", right after "CMDContent":{ in threat log JSON
 static std::string InjectComputerIP(const std::string& sJson, const CString& csClientIP)
@@ -235,7 +304,7 @@ void CSendInfoToServer::sendScanStatus(LPTSTR lpGuid, DWORD dwScanStatus)
 
 	std::string sJson = json.ScanStatus_GetJson(lpGuid, 200, DATA_TO_SERVER_SCANSTATUS, dwScanStatus, 0, 0, wsTime.c_str());
 	WriteInfo(_T("Send WL_SOLIDIFY_STATUS:%d, sJson:%s"), dwScanStatus, json.UTF8ToUnicode(sJson).c_str());
-	if (CWLNetCommApi::instance()->pdoPost(url, sJson.c_str(), &retData))
+	if (PostLogged(url, sJson.c_str(), &retData))
 	{
 		if (NULL == retData)
 		{
@@ -638,7 +707,7 @@ BOOL CSendInfoToServer::RegisterClientToServer(CString szComputerID, CString szC
 	//AfxMessageBox(m_wsUrlClientSetup.c_str());
 	CWLNetCommApi::instance()->pEnableTLSv1();//added by lzq:???????¦Ë?????WLNetComm.dll
 
-	if ( !CWLNetCommApi::instance()->pdoPost(m_wsURL_CLIENT_INSTALL.c_str(), (LPSTR)sData.c_str(), &pResult))
+	if ( !PostLogged(m_wsURL_CLIENT_INSTALL.c_str(), (LPSTR)sData.c_str(), &pResult))
 	{
 		CString strMsg;
 		strMsg.Format(_T("doPost ERROR. URL=%s, sData= %S"), m_wsURL_CLIENT_INSTALL.c_str(), sData.c_str());
@@ -718,7 +787,7 @@ BOOL CSendInfoToServer::RegisterClientToServer(CString szComputerID, CString szC
 	//MessageBoxA(NULL, sData.c_str(), "sData=", MB_OK);
 
 	//AfxMessageBox(m_wsUrlClientSetup.c_str());
-	if ( ! CWLNetCommApi::instance()->pdoPost(m_wsURL_CLIENT_INSTALL_END.c_str(), (LPSTR)sData1.c_str(), &pResult))
+	if ( ! PostLogged(m_wsURL_CLIENT_INSTALL_END.c_str(), (LPSTR)sData1.c_str(), &pResult))
 	{
 		CString strMsg;
 		strMsg.Format(_T("Setup_InstallEnd URL=%s, sData= %S"), m_wsURL_CLIENT_INSTALL_END.c_str(), sData1.c_str());
@@ -1130,7 +1199,7 @@ BOOL CSendInfoToServer::SendThreatLog_(client& curClient)
 	strJson = cJson.HeartBeat_GetJson(wtrsComputerID, CMDTYPE_CMD, DATA_TO_SERVER_HEARTBEAT, _T("test.com"), iCpuUseValue, iMemoryUseValue, (LPCTSTR)m_WindowsOSVersion,wstrClientID, wstrClientIP);
 
 	InterlockedIncrement64(&g_nHbSent64);
-	if (CWLNetCommApi::instance()->pdoHeartBeat(url, strJson.c_str(), &retData))
+	if (HeartBeatLogged(url, strJson.c_str(), &retData))
 	{
 		InterlockedIncrement64(&g_nHbAck64);
 		bResult = TRUE;
@@ -1394,7 +1463,7 @@ BOOL CSendInfoToServer::SendHeartbeat(client& curClient)//lzq:https??????   ????
 	strJson = cJson.HeartBeat_GetJson(wtrsComputerID, CMDTYPE_CMD, DATA_TO_SERVER_HEARTBEAT, _T("test.com"), iCpuUseValue, iMemoryUseValue, (LPCTSTR)m_WindowsOSVersion,wstrClientID, wstrClientIP);
 
 	InterlockedIncrement64(&g_nHbSent64);
-	if (CWLNetCommApi::instance()->pdoHeartBeat(url, strJson.c_str(), &retData))
+	if (HeartBeatLogged(url, strJson.c_str(), &retData))
 	{
 		InterlockedIncrement64(&g_nHbAck64);
 		bResult = TRUE;
@@ -1517,7 +1586,7 @@ BOOL CSendInfoToServer::SendExecResult(WORD CMDID, int nDealResult, char *pResul
 
 	CWLJsonParse json;
 	char *retData = NULL;
-	if (CWLNetCommApi::instance()->pdoPost(url, pResultJson, &retData))
+	if (PostLogged(url, pResultJson, &retData))
 	{
 		WriteInfo(_T("send result succ = %d-%d"), CMDID, nDealResult);
 		bRet = TRUE;
@@ -1552,7 +1621,7 @@ BOOL CSendInfoToServer::SendExecResult(WORD CMDID, int nDealResult)
 	char *retData = NULL;
 
 	std::string strResult = json.Result_GetJsonByDealResult(m_ComputerID.GetString(), GetCMDTYPE(CMDID), CMDID, nDealResult);
-	if (CWLNetCommApi::instance()->pdoPost(url, strResult.c_str(), &retData))
+	if (PostLogged(url, strResult.c_str(), &retData))
 	{
 		WriteInfo(_T("send result succ = %d - %d, json = %S"), CMDID, nDealResult, strResult.c_str());
 		bRet = TRUE;
@@ -1685,7 +1754,7 @@ BOOL CSendInfoToServer::SendClientNwlLogToServer_SingleRule(LPTSTR lpComputerID)
 
 	char*		pResult = NULL;
 	BOOL		bRet = FALSE;
-	bRet = objTmp->pdoPost(URL_PROCESS_LOG, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_PROCESS_LOG, (LPSTR)sJson.c_str(), &pResult);
 	if (bRet)
 	{
 		if( pResult)
@@ -2005,7 +2074,7 @@ sJson_FinalFive = InjectComputerIP(sJson_FinalFive, m_strClientIP);
 
 	char*		pResult = NULL;
 	BOOL		bRet = FALSE;
-	bRet = objTmp->pdoPost(URL_PROCESS_LOG, (LPSTR)sJson_FinalFive.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_PROCESS_LOG, (LPSTR)sJson_FinalFive.c_str(), &pResult);
 	if (bRet)
 	{
 		if( pResult)
@@ -2056,7 +2125,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 		ToolLog(_T("Function pointer null!"));
 	} 
 
-	bRet = objTmp->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 
 	if (bRet)
 	{
@@ -2134,7 +2203,7 @@ std::string sJson = "";
 //???WinEventLog
 {
 sJson = objSJ.ThreatLog_SimulateJson_WinEventLog(lpComputerID);
-bRet = CWLNetCommApi::instance()->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+bRet = PostLogged(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 if (bRet)
 {
 if( pResult)
@@ -2150,7 +2219,7 @@ WriteError(_T("send threat log Error:%s"), wJson.c_str());
 //???FileAccess
 {
 sJson =  objSJ.ThreatLog_SimulateJson_File(lpComputerID);
-bRet = CWLNetCommApi::instance()->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+bRet = PostLogged(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 if (bRet)
 {
 if( pResult)
@@ -2166,7 +2235,7 @@ WriteError(_T("send threat log Error:%s"), wJson.c_str());
 //?????????ProcessAccess
 {
 sJson =  objSJ.ThreatLog_SimulateJson_Proc(lpComputerID);
-bRet = CWLNetCommApi::instance()->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+bRet = PostLogged(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 if (bRet)
 {
 if( pResult)
@@ -2182,7 +2251,7 @@ WriteError(_T("send threat log Error:%s"), wJson.c_str());
 //??????????Process
 {
 sJson =  objSJ.ThreatLog_SimulateJson_ProcStart(lpComputerID);
-bRet = CWLNetCommApi::instance()->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+bRet = PostLogged(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 if (bRet)
 {
 if( pResult)
@@ -2198,7 +2267,7 @@ WriteError(_T("send threat log Error:%s"), wJson.c_str());
 //???Registry
 {
 sJson = objSJ.ThreatLog_SimulateJson_Reg(lpComputerID);
-bRet = CWLNetCommApi::instance()->pdoPost(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
+bRet = PostLogged(URL_OPERATORLOG, (LPSTR)sJson.c_str(), &pResult);
 if (bRet)
 {
 if( pResult)
@@ -2239,7 +2308,7 @@ BOOL CSendInfoToServer::UkeyToNotifyUSM(LPTSTR lpComputerID, WORD cmdType, WORD 
 	WriteDebug(_T("pdoPost url is %s"), url);
 
 	WriteInfo(_T("Ready to post base line, computerID=%s"), cstrComputerID);
-	bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
 	if(!bRet)
 	{
 		// ???????
@@ -2300,7 +2369,7 @@ BOOL CSendInfoToServer::BOSendUSM_AllUsers_DoPost(LPTSTR lpComputerID, __in ST_U
 	/* ?????USM */
 	_snwprintf_s(URL_SERVER_USBKEY, sizeof(URL_SERVER_USBKEY)/sizeof(URL_SERVER_USBKEY[0]), _TRUNCATE, URL_USBKEY_INFO, m_strServerIP, _ttoi(m_strServerPort));
 	//if (! doPost(m_wsURL_USBKEY.c_str(), (LPSTR)sData.c_str(), &pResult))
-	if (! CWLNetCommApi::instance()->pdoPost(URL_SERVER_USBKEY, (LPSTR)sData.c_str(), &pResult))
+	if (! PostLogged(URL_SERVER_USBKEY, (LPSTR)sData.c_str(), &pResult))
 	{
 		WriteError(_T("UKey SendUSM_AllUsers_DoPost ERROR. URL=%s, sData= %s"), URL_SERVER_USBKEY, jsonParse.UTF8ToUnicode(sData).c_str());
 		bRet = FALSE;
@@ -2496,7 +2565,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 		ToolLog(_T("Function pointer null!"));
 	} 
 
-	bRet = objTmp->pdoPost(URL_DataGuard_WarningLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_DataGuard_WarningLog, (LPSTR)sJson.c_str(), &pResult);
 
 	if (bRet)
 	{
@@ -2582,7 +2651,7 @@ sJson = InjectComputerIP(sJson, m_strClientIP);
 		ToolLog(_T("Function pointer null!"));
 	} 
 
-	bRet = objTmp->pdoPost(URL_SysProtect_WarningLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_SysProtect_WarningLog, (LPSTR)sJson.c_str(), &pResult);
 
 	if (bRet)
 	{
@@ -2657,7 +2726,7 @@ BOOL CSendInfoToServer::SendClientBackupLogToServer(LPTSTR lpComputerID)
 		ToolLog(_T("Function pointer null!"));
 	} 
 
-	bRet = objTmp->pdoPost(URL_Backup_WarningLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_Backup_WarningLog, (LPSTR)sJson.c_str(), &pResult);
 
 	if (bRet)
 	{
@@ -2736,7 +2805,7 @@ BOOL CSendInfoToServer::SendClientVirusLogToServer(LPTSTR lpComputerID)
 		ToolLog(_T("Function pointer null!"));
 	} 
 
-	bRet = objTmp->pdoPost(URL_Virus_WarningLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_Virus_WarningLog, (LPSTR)sJson.c_str(), &pResult);
 
 	if (bRet)
 	{
@@ -2802,7 +2871,7 @@ BOOL CSendInfoToServer::SendClientNetAdapterLogToServer(LPTSTR lpComputerID)
 	{
 		return FALSE;
 	}
-	bRet = objTmp->pdoPost(URL_NetAdapterLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_NetAdapterLog, (LPSTR)sJson.c_str(), &pResult);
 	WriteInfo(_T("[NETADAPTER] pdoPost ret=%d, json=%S, resp=%S"),
 		bRet, sJson.c_str(), pResult ? pResult : "(null)");
 	if (pResult)
@@ -2876,7 +2945,7 @@ BOOL CSendInfoToServer::SendClientExtDevLogToServer(LPTSTR lpComputerID, DWORD d
 			"}]}]";
 
 		pResult = NULL;
-		BOOL bThis = objTmp->pdoPost(URL_ExtDevLog, (LPSTR)sJson.c_str(), &pResult);
+		BOOL bThis = PostLoggedApi(objTmp, URL_ExtDevLog, (LPSTR)sJson.c_str(), &pResult);
 		WriteInfo(_T("[EXTDEV] UsbType=%d, pdoPost ret=%d, json=%S, resp=%S"),
 			entries[i].usbType, bThis, sJson.c_str(), pResult ? pResult : "(null)");
 		if (pResult)
@@ -2924,7 +2993,7 @@ BOOL CSendInfoToServer::SendClientSysFileCheckLogToServer(LPTSTR lpComputerID)
     std::string sJson = json.WarningLog_GetJsonByVector(lpComputerID, DATA_TO_SERVER_HEARTBEAT, DATA_TO_SERVER_PROCESS_ALERT_LOG, vecLog);
 
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(URL_PROCESS_LOG, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(URL_PROCESS_LOG, (LPSTR)sJson.c_str(), &pResult);
     if (!bRet) WriteError(_T("SendClientSysFileCheckLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
 
@@ -2947,7 +3016,7 @@ BOOL CSendInfoToServer::SendClientProcessAlertLogToServer(LPTSTR lpComputerID, i
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":201,\"CMDContent\":[{\"Time\":\"%s\",\"HoldBack\":0,\"IntegrityCheck\":0,\"CertCheck\":0,\"Type\":%d,\"SubType\":%d,\"FullPath\":\"C:\\\\Windows\\\\System32\\\\cmd.exe\",\"ParentProcess\":\"explorer.exe\",\"CompanyName\":\"Microsoft\",\"ProductName\":\"Windows\",\"Version\":\"10.0\",\"UserName\":\"Admin\",\"Hash\":\"-\",\"IEGHash\":\"-\",\"DefIntegrity\":\"-\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime, type, subType);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientProcessAlertLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -2963,7 +3032,7 @@ BOOL CSendInfoToServer::SendClientAdminLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":203,\"CMDContent\":[{\"Time\":\"%s\",\"UserName\":\"Admin\",\"LogContent\":\"WLServerTest simulated admin operation\",\"dwIsSuccess\":1}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientAdminLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -2979,7 +3048,7 @@ BOOL CSendInfoToServer::SendClientUsbLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":204,\"CMDVER\":1,\"CMDContent\":[{\"Time\":\"%s\",\"UsbType\":15,\"LogContent\":\"USB device plugged\"}],\"CMDUsbContent\":[],\"CMDContentOtherDev\":[]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientUsbLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -2995,7 +3064,7 @@ BOOL CSendInfoToServer::SendClientUsbWarningLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":209,\"CMDContent\":[{\"Time\":\"%s\",\"LogContent\":\"USB access warning\",\"UsbType\":\"storage\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientUsbWarningLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3011,7 +3080,7 @@ BOOL CSendInfoToServer::SendClientFirewallLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":205,\"CMDContent\":[{\"Time\":\"%s\",\"Type\":0,\"LogContent\":\"Firewall rule triggered\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientFirewallLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3026,7 +3095,7 @@ BOOL CSendInfoToServer::SendClientOsResourceLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":206,\"CMDContent\":[{\"Time\":%lld,\"Message\":\"OS resource alert\",\"ResourceType\":1}]}]"),
         (LPCTSTR)lpComputerID, (long long)time(NULL));
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientOsResourceLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3042,7 +3111,7 @@ BOOL CSendInfoToServer::SendClientRegProtectLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":208,\"CMDContent\":[{\"Time\":\"%s\",\"Block\":1,\"FullPath\":\"HKLM\\\\Software\\\\Demo\",\"LogContent\":\"1\",\"LogType\":2,\"ProcessName\":\"regedit.exe\",\"Username\":\"Admin\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientRegProtectLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3058,7 +3127,7 @@ BOOL CSendInfoToServer::SendClientMacProtectLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":208,\"CMDContent\":[{\"Time\":\"%s\",\"Block\":1,\"FullPath\":\"C:\\\\Temp\\\\demo.txt\",\"LogContent\":\"1\",\"LogType\":4,\"ProcessName\":\"notepad.exe\",\"Username\":\"Admin\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientMacProtectLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3074,7 +3143,7 @@ BOOL CSendInfoToServer::SendClientSafetyStoreLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":212,\"CMDContent\":[{\"Time\":\"%s\",\"AppName\":\"demo-app\",\"Version\":\"1.0\",\"Action\":\"install\",\"Result\":\"success\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientSafetyStoreLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3090,7 +3159,7 @@ BOOL CSendInfoToServer::SendClientThreatFakeLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":210,\"CMDContent\":[{\"FakeIP\":\"10.0.0.1\",\"FakePort\":3389,\"Protocol\":\"RDP\",\"StartTime\":\"%s\",\"Type\":1}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientThreatFakeLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3123,7 +3192,7 @@ BOOL CSendInfoToServer::SendClientUDiskPlugLogToServer(LPTSTR lpComputerID)
 	char *pResult = NULL;
 	CWLNetCommApi* objTmp = CWLNetCommApi::instance();
 	if (objTmp->pdoPost == NULL) return FALSE;
-	bRet = objTmp->pdoPost(URL_UDiskLog, (LPSTR)sJson.c_str(), &pResult);
+	bRet = PostLoggedApi(objTmp, URL_UDiskLog, (LPSTR)sJson.c_str(), &pResult);
 	WriteInfo(_T("[UDISKPLUG] pdoPost ret=%d, json=%S, resp=%S"),
 		bRet, sJson.c_str(), pResult ? pResult : "(null)");
 	if (pResult)
@@ -3140,7 +3209,7 @@ BOOL CSendInfoToServer::SendClientVulDefenseLogToServer(LPTSTR lpComputerID)
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":207,\"CMDContent\":[{\"Time\":\"%s\",\"VulType\":1,\"VulLevel\":1,\"ControlMode\":0,\"SrcPort\":445,\"DstPort\":445,\"Protocol\":\"TCP\",\"SrcIp\":\"192.168.1.100\",\"DstIp\":\"192.168.1.1\"}]}]"),
         (LPCTSTR)lpComputerID, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientVulDefenseLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3156,7 +3225,7 @@ BOOL CSendInfoToServer::SendClientHostDefenceLogToServer(LPTSTR lpComputerID, in
     sJson.Format(_T("[{\"ComputerID\":\"%s\",\"CMDTYPE\":200,\"CMDID\":208,\"CMDContent\":[{\"Block\":1,\"FullPath\":\"C:\\\\Temp\\\\demo.txt\",\"LogContent\":\"1\",\"LogType\":%d,\"ProcessName\":\"notepad.exe\",\"Time\":\"%s\",\"Username\":\"Admin\"}]}]"),
         (LPCTSTR)lpComputerID, logType, (LPCTSTR)sTime);
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
+    bRet = PostLogged(url, (LPSTR)(LPCSTR)CStringA(sJson), &pResult);
     if (!bRet) WriteError(_T("SendClientHostDefenceLogToServer failed"));
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3206,7 +3275,7 @@ int CSendInfoToServer::SendClientConfigToServer(LPTSTR lpComputerID, LPTSTR lpCo
 	WriteInfo(stMsg.GetBuffer());
 
 	char* pResult = NULL;
-	if (!CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult))
+	if (!PostLogged(url, (LPSTR)sJson.c_str(), &pResult))
 	{
 		WriteError(_T("SendClientConfigToServer: pdoPost failed, computerID=%s, url=%s"), lpComputerID, url);
 		if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
@@ -3497,7 +3566,7 @@ BOOL CSendInfoToServer::SendClientOSUserToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_OSUser(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":185,\"operateType\":5,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] OSUser computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3512,7 +3581,7 @@ BOOL CSendInfoToServer::SendClientFileProtectToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_FileProtect(lpComputerID, 1000);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":241,\"Enable\":1,\"alarmMode\":1,\"addOrFull\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] FileProtect computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3527,7 +3596,7 @@ BOOL CSendInfoToServer::SendClientRegProtectToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_RegProtect(lpComputerID, 1000);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":240,\"addOrFull\":1,\"section\":0,\"Enable\":1,\"alarmMode\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] RegProtect computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3542,7 +3611,7 @@ BOOL CSendInfoToServer::SendClientProcessAuditToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_ProcessAudit(lpComputerID, 1000);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":243,\"Enable\":1,\"KeepOldAuditSwitch\":0,\"JustReload\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] ProcessAudit computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3558,7 +3627,7 @@ BOOL CSendInfoToServer::SendClientMacSubObjToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_MacSubObj(lpComputerID, 5000, 5000);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":181,\"Flag\":1,\"Enable\":1,\"Operation\":1,\"CMDContent_1\":" + sJson1 + ",\"CMDContent_2\":" + sJson2 + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] MAC_SubObj computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3573,7 +3642,7 @@ BOOL CSendInfoToServer::SendClientTrustProcessToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_TrustProcess(lpComputerID, 256);
     else { std::string wrap = "[{\"CMDID\":247,\"CMDTYPE\":150,\"CMDVER\":1,\"Operation\":\"replace\",\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] TrustProcess computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3588,7 +3657,7 @@ BOOL CSendInfoToServer::SendClientTrustPathToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_TrustPath(lpComputerID, 64);
     else { std::string wrap = "[{\"CMDID\":248,\"CMDTYPE\":150,\"CMDVER\":1,\"Operation\":\"replace\",\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] TrustPath computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3611,7 +3680,7 @@ BOOL CSendInfoToServer::SendClientScanStatusWhiteListCountToServer(LPTSTR lpComp
         "\",\"CMDTYPE\":150,\"CMDID\":0,\"CMDContent\":{\"whiteListCountBody\":{\"WLFileCount\":1,\"Time\":\"" +
         std::string((LPCSTR)CStringA(sTime)) + "\",\"WlTimeStamp\":\"" + std::string((LPCSTR)CStringA(sTime)) + "\"}}}";
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sBody.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] ScanStatus.WhiteListCount computerID=%s ret=%d (CMDID 0 pending platform confirm)"), lpComputerID, bRet);
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3629,7 +3698,7 @@ BOOL CSendInfoToServer::SendClientTrustZoneToServer(LPTSTR lpComputerID)
     }
     std::string sBody = "[{\"CMDID\":292,\"CMDTYPE\":150,\"CMDVER\":2,\"Operation\":\"replace\",\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDContent\":" + sJson + "}]";
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sBody.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] TrustZone computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sBody.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3645,7 +3714,7 @@ BOOL CSendInfoToServer::SendClientSycRegExpRuleToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_RegProtectException(lpComputerID, 255);
     std::string sBody = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":121,\"addOrFull\":1,\"section\":0,\"CMDContent\":" + sJson + "}]";
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sBody.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sBody.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] SycRegExpRule computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sBody.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3659,7 +3728,7 @@ BOOL CSendInfoToServer::SendClientFileProtectExceptionToServer(LPTSTR lpComputer
     if (sJson.empty()) sJson = BuildJsonString_FileProtectException(lpComputerID, 1000);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":242,\"addOrFull\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] FileProtectException computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3674,7 +3743,7 @@ BOOL CSendInfoToServer::SendClientRegProtectExceptionToServer(LPTSTR lpComputerI
     if (sJson.empty()) sJson = BuildJsonString_RegProtectException(lpComputerID, 255);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":121,\"addOrFull\":1,\"section\":0,\"Enable\":1,\"alarmMode\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] RegProtectException computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3742,7 +3811,7 @@ BOOL CSendInfoToServer::SendClientOSResourceToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_OSResource(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":361,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] OSResource computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3782,7 +3851,7 @@ BOOL CSendInfoToServer::SendClientScanExcludeToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_ScanExclude(lpComputerID, 1);
     else { std::string wrap = "[{\"Enable\":1,\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":152,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] ScanExclude computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3812,7 +3881,7 @@ BOOL CSendInfoToServer::SendClientUsbWhitelistToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_UsbWhitelist(lpComputerID, 100);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":100,\"CMDID\":122,\"Operation\":\"replace\",\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] UsbWhitelist computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3845,7 +3914,7 @@ BOOL CSendInfoToServer::SendClientUDiskToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_UDisk(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":120,\"cdrom\":1,\"wireless\":1,\"usbEthernet\":1,\"blueTooth\":1,\"serialPort\":1,\"parallelPort\":1,\"floppyDisk\":1,\"usbDevice\":1,\"wpd\":1,\"WifiWhiteList\":1,\"UsbStorageCtrl\":1,\"usbSwitch\":1,\"NoRegComUSB\":7,\"NoRegSafeUSB\":7,\"KillVirusAreaofComUSB\":1,\"KillVirusAreaofSafeUSB\":3,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] UDisk computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3875,7 +3944,7 @@ BOOL CSendInfoToServer::SendClientWiFiToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_WiFi(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":615,\"CMDVER\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] WiFi computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3905,7 +3974,7 @@ BOOL CSendInfoToServer::SendClientIllegalConnectToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_IllegalConnect(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":169,\"Enable\":1,\"ApplyEnable\":0,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] IllegalConnect computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3935,7 +4004,7 @@ BOOL CSendInfoToServer::SendClientFirewallToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_Firewall(lpComputerID, 100);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":162,\"FireWall\":1,\"FireWallState\":1,\"SynDefence\":0,\"FWDefaultIn\":0,\"FWDefaultOut\":0,\"FwItems\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] Firewall computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3959,7 +4028,7 @@ BOOL CSendInfoToServer::SendClientBaseLineToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_BaseLine(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":167,\"LEVEL\":0,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] BaseLine computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -3989,7 +4058,7 @@ BOOL CSendInfoToServer::SendClientUSBKeyToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_USBKey(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":200,\"CMDID\":171,\"USBKeyAuth\":1,\"OsAuth\":1,\"Safemode\":0,\"BindDomain\":1,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] USBKey computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4019,7 +4088,7 @@ BOOL CSendInfoToServer::SendClientMacDomainToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_MacDomain(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":182,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] MacDomain computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4043,7 +4112,7 @@ BOOL CSendInfoToServer::SendClientThreatDetectToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_ThreatDetect(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":320,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] ThreatDetect computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4073,7 +4142,7 @@ BOOL CSendInfoToServer::SendClientWorkSheetToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_WorkSheet(lpComputerID, 50);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":174,\"WorkSheetID\":\"WS-001\",\"WorkSheetName\":\"Update-001\",\"WorkSheetState\":1,\"UserName\":\"admin\",\"StartTime\":\"2026-01-01 09:00:00\",\"EndTime\":\"2026-01-01 18:00:00\",\"Total\":10,\"Succeed\":8,\"WLToDB\":2,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] WorkSheet computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4097,7 +4166,7 @@ BOOL CSendInfoToServer::SendClientWorkSheetResultToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_WorkSheetResult(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":176,\"WorkSheetID\":\"WS-001\",\"WorkSheetName\":\"Update-001\",\"WorkSheetState\":1,\"UserName\":\"admin\",\"RESULT\":\"SUC\",\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] WorkSheetResult computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4132,7 +4201,7 @@ BOOL CSendInfoToServer::SendClientMacExceptionToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_MacException(lpComputerID, 20);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":183,\"operation\":\"replace\",\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] MacException computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4164,7 +4233,7 @@ BOOL CSendInfoToServer::SendClientTrustSignerToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_TrustSigner(lpComputerID, 3);
     else { std::string wrap = "[{\"CMDVER\":1,\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":296,\"CMDContent\":{\"trust_cert\":" + sJson + "}}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] TrustSigner computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4188,7 +4257,7 @@ BOOL CSendInfoToServer::SendClientVirusUpgradeToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_VirusUpgrade(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":354,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] VirusUpgrade computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4215,7 +4284,7 @@ BOOL CSendInfoToServer::SendClientSurveilToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_Surveil(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":501,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] Surveil computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4239,7 +4308,7 @@ BOOL CSendInfoToServer::SendClientDataGuardToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_DataGuard(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":502,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] DataGuard computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;
@@ -4263,7 +4332,7 @@ BOOL CSendInfoToServer::SendClientBackupToServer(LPTSTR lpComputerID)
     if (sJson.empty()) sJson = BuildJsonString_Backup(lpComputerID, 1);
     else { std::string wrap = "[{\"ComputerID\":\"" + std::string((LPCSTR)CStringA(lpComputerID)) + "\",\"CMDTYPE\":150,\"CMDID\":503,\"CMDContent\":" + sJson + "}]"; sJson = wrap; }
     char* pResult = NULL;
-    bRet = CWLNetCommApi::instance()->pdoPost(url, (LPSTR)sJson.c_str(), &pResult);
+    bRet = PostLogged(url, (LPSTR)sJson.c_str(), &pResult);
     WriteInfo(_T("[POLICY-UPLOAD] Backup computerID=%s ret=%d size=%d"), lpComputerID, bRet, (int)sJson.length());
     if (pResult) CWLNetCommApi::instance()->pdoDelete((void**)&pResult);
     return bRet;

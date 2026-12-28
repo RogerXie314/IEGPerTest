@@ -111,13 +111,21 @@ def run_root(cli, cmd, password):
     if rc2 == 0 and "not allowed to execute" not in err2:
         return rc2, out2, err2
     return rc, out, err
-def list_files(cli, password):
-    """递归探测性能相关日志：info*/ieg_adapter*/error*（含按日轮转、月目录）。"""
+def list_files(cli, password, extra_paths=None):
+    """递归探测性能相关日志：info*/ieg_adapter*/error*（含按日轮转、月目录）；extra_paths 额外纳入。"""
     cmd = ("find /root/logs/ieg-policy /root/logs/collector -maxdepth 2 -type f "
            "BS( -name 'info*.log*' -o -name 'ieg_adapter*.log*' -o -name 'error*.log*' BS) "
            "2>/dev/null | sort").replace("BS", chr(92))
     rc, out, err = run_root(cli, cmd, password)
     files = [x.strip() for x in out.splitlines() if x.strip()]
+    if extra_paths:
+        cmd2 = ("find " + " ".join(shlex.quote(x) for x in extra_paths) +
+                " -maxdepth 2 -type f 2>/dev/null | sort")
+        rc2, out2, _ = run_root(cli, cmd2, password)
+        for x in out2.splitlines():
+            x = x.strip()
+            if x and x not in files:
+                files.append(x)
     files.sort(key=lambda q: (0 if q.endswith(("/info.log", "/ieg_adapter.log", "/error.log")) else 1, q))
     return files
 def remote_capture(cli, path, start, end, password):
@@ -167,7 +175,7 @@ def collect_host(h, cfg, args, out_root):
         return meta
 
     try:
-        files = list_files(cli, password)
+        files = list_files(cli, password, cfg.get("extra_paths") or [])
         existing = [p for p in files if True]
         got_any = False
         for path in existing:
@@ -229,6 +237,19 @@ def collect_host(h, cfg, args, out_root):
                 cli.close()
         except Exception:
             pass
+
+    kws = cfg.get("keywords") or ["clientScanStatus", "trustZoneCfg", "clientSycRegExpRule", "policy", "audit"]
+    kc = {}
+    for fe in meta.get("files", []):
+        fp = os.path.join(hdir, fe["saved"])
+        try:
+            with open(fp, encoding="utf-8", errors="ignore") as f:
+                txt = f.read()
+        except Exception:
+            continue
+        for kw in kws:
+            kc[kw] = kc.get(kw, 0) + txt.count(kw)
+    meta["keywords"] = kc
 
     if args.incremental:
         try:

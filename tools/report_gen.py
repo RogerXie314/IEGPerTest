@@ -488,6 +488,39 @@ def load_platform(out_dir):
         return None
 
 
+def load_http_fail(stats_path, out_dir):
+    """C+: 读 <模块目录>/logs/http_fail.log（相对 stats/out 多候选），按 接口+类型 聚合。"""
+    cands = []
+    if stats_path:
+        d = os.path.dirname(os.path.abspath(stats_path))
+        cands += [os.path.join(d, "logs", "http_fail.log"),
+                  os.path.join(d, "..", "logs", "http_fail.log")]
+    if out_dir:
+        cands += [os.path.join(out_dir, "logs", "http_fail.log"),
+                  os.path.join(out_dir, "..", "logs", "http_fail.log")]
+    path = next((x for x in cands if os.path.exists(x)), None)
+    if not path:
+        return {"path": None, "rows": []}
+    agg = {}
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            for ln in f:
+                parts = ln.rstrip(chr(10)).split(" | ", 3)
+                if len(parts) < 4:
+                    continue
+                ts, tag, url, body = parts
+                e = agg.setdefault((url, tag), {"count": 0, "last_ts": ts, "last_body": body})
+                e["count"] += 1
+                e["last_ts"] = ts
+                e["last_body"] = body
+    except Exception:
+        return {"path": path, "rows": []}
+    rows = [{"url": u, "tag": tg, "count": v["count"], "last_ts": v["last_ts"], "last_body": v["last_body"]}
+            for (u, tg), v in agg.items()]
+    rows.sort(key=lambda r: (-r["count"], r["url"]))
+    return {"path": path, "rows": rows}
+
+
 def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
     rows = []
     for label, key, fmt, ref in KPI_ROWS:
@@ -583,6 +616,35 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
                      "<table><thead><tr><th>主机</th><th>文件数</th><th>总行数</th>"
                      "<th>状态</th><th>账号</th></tr></thead><tbody>{}</tbody></table>".format(
                          plat.get("from", "-"), plat.get("to", "-"), "".join(prows)))
+        kws = set()
+        for h in plat.get("hosts", []):
+            kws.update((h.get("keywords") or {}).keys())
+        if kws:
+            kws = sorted(kws)
+            head = "".join("<th>{}</th>".format(k) for k in kws)
+            krows = []
+            for h in plat.get("hosts", []):
+                kc = h.get("keywords") or {}
+                cells = "".join("<td class='v'>{}</td>".format(kc.get(k, 0)) for k in kws)
+                krows.append("<tr><td>{}</td>{}</tr>".format(h.get("host", "-"), cells))
+            plat_html += ("<h3 style='font-size:14px;margin:14px 0 6px'>平台侧关键词命中</h3>"
+                          "<table><thead><tr><th>主机</th>{}</tr></thead><tbody>{}</tbody></table>"
+                          "<p class='note'>关键词命中=采集窗口内平台日志含该词的行数，用于佐证平台受理；"
+                          "非平台入库判定。</p>").format(head, "".join(krows))
+
+    hf = agg.get("httpfail") or {"rows": []}
+    if hf.get("rows"):
+        hrows = "".join(
+            "<tr><td>{}</td><td>{}</td><td class='v'>{}</td><td>{}</td><td>{}</td></tr>".format(
+                r["url"], r["tag"], r["count"], r["last_ts"],
+                (r["last_body"] or "")[:160].replace("<", "&lt;"))
+            for r in hf["rows"])
+        httpfail_html = ("<table><thead><tr><th>接口</th><th>类型</th><th>次数</th>"
+                         "<th>最近时间</th><th>最近返回摘要</th></tr></thead><tbody>{}</tbody></table>"
+                         "<p class='note'>FAIL=调用返回失败；BIZ=关键接口响应留证；HBFAIL=心跳失败。"
+                         "DLL 仅回 BOOL+响应体，无 HTTP 状态码，故不展示状态码。</p>").format(hrows)
+    else:
+        httpfail_html = '<p class="note">本轮无 HTTP 失败/关键接口记录（logs/http_fail.log 未生成或为空）。</p>'
 
     miss_html = ""
     if agg.get("missing"):
@@ -627,12 +689,14 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </tbody></table>
 <h2 style="font-size:16px;margin:22px 0 8px">平台侧日志（SSH 采集）</h2>
 {plat}
+<h2 style="font-size:16px;margin:22px 0 8px">接口失败明细（HTTP）</h2>
+{httpfail}
 {miss}
 <p class="note">本报告只呈现实测值与参考值，不作通过/失败判定；结论由执行人结合平台界面观察填写。台账按（时间, 主机）去重，EPS 用相邻采样真实间隔计算。</p>
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
         t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
-        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html, policy=pol_html, sync=sync_html)
+        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html, policy=pol_html, sync=sync_html, httpfail=httpfail_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
@@ -658,6 +722,7 @@ def main():
     plat = load_platform(args.out)
     agg = aggregate(rows, target)
     agg["detail"] = [(r["ts"], r) for r in rows]
+    agg["httpfail"] = load_http_fail(args.stats, args.out)
 
     ts_label = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     name = scn.get("name", "scenario")

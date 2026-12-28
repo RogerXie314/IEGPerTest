@@ -18,7 +18,7 @@
 5. 源码 GBK+CRLF；改完必跑 `python tools/check_source_encoding.py`。
 6. `TrustSigner.do` 已按用户要求忽略，不得重新启用默认发送。
 7. 不编造平台参数/CMDID；不确定的标「待平台确认」，不冒充已验证。
-8. `src/include` 是 gitignore 未跟踪目录：不要依赖在那里加常量，常量放受跟踪的 .cpp/.h。
+8. `src/include`、`src/common` 是 gitignore 未跟踪目录（.gitignore:18 `src/*`）：不要依赖在那里加常量/成员函数，新增代码放受跟踪的 .cpp/.h（C+ 封装即放 SendInfoToServer.cpp）。
 
 ## 3. 构建与校验
 
