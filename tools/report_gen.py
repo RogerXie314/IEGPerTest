@@ -16,6 +16,7 @@ import csv
 import io
 import json
 import os
+import subprocess
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -370,7 +371,44 @@ def png_base64(series, cjk_font):
         return None
 
 
-def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font):
+def ensure_platform(out_dir, t0, t1):
+    """TD-001: 导出报告前触发平台侧 SSH 日志采集（配置存在时）。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    cfg = os.path.join(here, "platform_ssh.json")
+    if not os.path.exists(cfg):
+        return None
+    script = os.path.join(here, "platform_log_collect.py")
+    if not os.path.exists(script):
+        return None
+    out = os.path.join(out_dir, "platform")
+    log_path = os.path.join(out_dir, "platform_collect.log")
+    cmd = [sys.executable, script, "--config", cfg,
+           "--from", t0, "--to", t1, "--out", out]
+    try:
+        with open(log_path, "w", encoding="utf-8") as lf:
+            r = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, timeout=300)
+        return {"rc": r.returncode, "log": log_path}
+    except Exception as e:
+        try:
+            with open(log_path, "a", encoding="utf-8") as lf:
+                lf.write("平台日志采集调用失败: %s\n" % e)
+        except Exception:
+            pass
+        return {"rc": -1, "log": log_path, "error": str(e)}
+
+
+def load_platform(out_dir):
+    p = os.path.join(out_dir, "platform", "platform_summary.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        with open(p, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
     rows = []
     for label, key, fmt, ref in KPI_ROWS:
         rows.append(
@@ -399,6 +437,26 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font):
                 h["hb_sent"], h["hb_ack"], h["cfg_sent"], h["cfg_ok"], h["cfg_fail"],
                 h["log_sent"], h["file_sent"], h["policy_recv"], h["policy_ack"]))
     host_html = "\n".join(host_rows)
+
+    # 平台侧日志（TD-001）
+    if not plat:
+        plat_html = ('<p class="warn">平台侧日志未采集：未配置 tools/platform_ssh.json，'
+                     '或采集失败（见 stats/platform_collect.log）。</p>')
+    else:
+        prows = []
+        for h in plat.get("hosts", []):
+            nfiles = len(h.get("files", []))
+            nlines = sum(int(x.get("lines", 0)) for x in h.get("files", []))
+            errs = len(h.get("errors", []))
+            prows.append("<tr><td>{}</td><td class='v'>{}</td><td class='v'>{}</td>"
+                         "<td class='v'>{}</td><td class='v'>{}</td></tr>".format(
+                             h.get("host", "-"), nfiles, nlines,
+                             "正常" if errs == 0 else ("异常 %d" % errs),
+                             (h.get("user") or "-")))
+        plat_html = ("<p class='note'>采集窗口 {} ~ {}，来源：平台 SSH（增量+补差）。</p>"
+                     "<table><thead><tr><th>主机</th><th>文件数</th><th>总行数</th>"
+                     "<th>状态</th><th>账号</th></tr></thead><tbody>{}</tbody></table>".format(
+                         plat.get("from", "-"), plat.get("to", "-"), "".join(prows)))
 
     miss_html = ""
     if agg.get("missing"):
@@ -434,12 +492,14 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 <tbody>
 {hosts}
 </tbody></table>
+<h2 style="font-size:16px;margin:22px 0 8px">平台侧日志（SSH 采集）</h2>
+{plat}
 {miss}
 <p class="note">本报告只呈现实测值与参考值，不作通过/失败判定；结论由执行人结合平台界面观察填写。台账按（时间, 主机）去重，EPS 用相邻采样真实间隔计算。</p>
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
         t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
-        eps=eps_html, hosts=host_html, miss=miss_html)
+        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
@@ -460,6 +520,9 @@ def main():
         return 2
 
     target = args.total or scn.get("total_clients", 0)
+    if rows:
+        ensure_platform(args.out, rows[0]["ts"], rows[-1]["ts"])
+    plat = load_platform(args.out)
     agg = aggregate(rows, target)
     agg["detail"] = [(r["ts"], r) for r in rows]
 
@@ -478,7 +541,7 @@ def main():
     xlsx_path = os.path.join(args.out, base + ".xlsx")
     html_path = os.path.join(args.out, "report.html")
     ok_xlsx = write_xlsx(agg, scn, xlsx_path, font_note, ts_label)
-    write_html(agg, scn, html_path, ts_label, img, cjk)
+    write_html(agg, scn, html_path, ts_label, img, cjk, plat)
 
     print("xlsx:", xlsx_path if ok_xlsx else "跳过（openpyxl 未安装）")
     print("html:", html_path)

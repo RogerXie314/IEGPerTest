@@ -1,0 +1,7 @@
+{
+  "port": 22,
+  "user": "sysadmin",
+  "password_env": "PLATFORM_SSH_PASSWORD",
+  "key_file": "",
+  "hosts": ["192.168.123.49"]
+}
