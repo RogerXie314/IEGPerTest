@@ -4,6 +4,7 @@ struct StatsSample
     int online, reg_ok, reg_fail, hb_sent, hb_ack, hb_fail;
     long long cfg_sent, cfg_ok, cfg_partial, cfg_retry, cfg_fail;
     long long log_sent, file_sent, policy_recv, policy_ack, policy_instr, policy_exec_ok, policy_exec_fail;
+    int sync_offset_ms, sync_rtt_ms;   // TD-006
 };
 // 台账采集：按分钟写 CSV，字段与 tools/report_gen.py 对齐
 class CStatsCollector

@@ -1,5 +1,6 @@
 // 万点压测控制台：M1 骨架（主机表、按钮条、KPI、事件流）
 #include "stdafx.h"
+#include <algorithm>
 #include "MultiHostCtrlDlg.h"
 #include "../WLServerTestDlg.h"
 #include "UiTheme.h"
@@ -72,6 +73,7 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     SetTimer(302, 2000, NULL);
     ReadPlatCfg();
     SetTimer(303, 60000, NULL);
+    SetTimer(304, 60000, NULL);   // TD-006: periodic time sync
     // v24: top address/count inputs removed from console
     SetDlgItemText(IDC_MH_ST_PHASE, _T("步骤 0/4 就绪"));
     // v23: EPS/QPS/并发 inputs removed from console UI
@@ -110,6 +112,13 @@ void CMultiHostCtrlDlg::OnCancel()
 
 static int ParseCntOf(const CString& s) { int p = s.Find(_T('/')); return p >= 0 ? _ttoi(s.Left(p)) : _ttoi(s); }
 static int ParseOnlineOf(const CString& s) { int p = s.Find(_T('/')); return p >= 0 ? _ttoi(s.Mid(p + 1)) : 0; }
+static ULONGLONG CtrlNowMs()
+{
+    FILETIME ft; ::GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER li; li.LowPart = ft.dwLowDateTime; li.HighPart = ft.dwHighDateTime;
+    return (li.QuadPart - 116444736000000000ULL) / 10000ULL;
+}
+
 static CString MakeCntOnline(int nCnt, int nOnline) { CString s; s.Format(_T("%d/%d"), nCnt, nOnline); return s; }
 
 void CMultiHostCtrlDlg::SetupList()
@@ -128,6 +137,8 @@ void CMultiHostCtrlDlg::SetupList()
     m_lstHosts.InsertColumn(9,  _T("最后活动"), LVCFMT_LEFT, 70);
     m_lstHosts.InsertColumn(10, _T("已注册 本次/累计"), LVCFMT_RIGHT, 108);
     m_lstHosts.InsertColumn(11, _T("任务"), LVCFMT_LEFT, 140);
+    m_lstHosts.InsertColumn(12, _T("对时偏差(ms)"), LVCFMT_RIGHT, 90);   // TD-006
+    m_lstHosts.InsertColumn(13, _T("RTT(ms)"), LVCFMT_RIGHT, 70);
 }
 
 void CMultiHostCtrlDlg::InsertLocalRow()
@@ -138,6 +149,8 @@ void CMultiHostCtrlDlg::InsertLocalRow()
     m_lstHosts.SetItemText(nRow, 2, _T("本机就绪"));
     m_lstHosts.SetItemText(nRow, 9, CTime::GetCurrentTime().Format(_T("%H:%M:%S")));
     m_lstHosts.SetItemText(nRow, 8, GetLocalVersion());
+    m_lstHosts.SetItemText(nRow, 12, _T("--"));   // TD-006
+    m_lstHosts.SetItemText(nRow, 13, _T("--"));
     {
         CfgProfile cur = m_localCfg;
         ReadLocalCfgFromMain(cur);
@@ -145,6 +158,8 @@ void CMultiHostCtrlDlg::InsertLocalRow()
         CString sPlat = cur.srvIp;   // v35: 本机行平台IP只显示IP
         m_lstHosts.SetItemText(nRow, 6, sPlat);         // v30: 平台IP 真实值
         m_lstHosts.SetItemText(nRow, 11, _T("待命"));    // v35: 任务
+    m_lstHosts.SetItemText(nRow, 12, _T("--"));   // TD-006
+    m_lstHosts.SetItemText(nRow, 13, _T("--"));
         m_lstHosts.SetItemText(nRow, 3, cur.prefix);
         m_lstHosts.SetItemText(nRow, 4, cur.startIp);
         CString sSn; sSn.Format(_T("%d"), cur.startNo);
@@ -836,6 +851,51 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
         delete pMsg;
         return 0;
     }
+    else if (pMsg->m_type == _T("sync_ack"))
+    {
+        CControlClient* pCli = (CControlClient*)wParam;
+        int nRow = -1;
+        for (size_t i = 0; i < m_clients.size(); ++i)
+            if (m_clients[i] == pCli) { nRow = (int)i; break; }
+        if (nRow >= 0)
+        {
+            __int64 t0 = m_mapSyncT0[nRow];
+            __int64 t1 = pMsg->GetInt64(_T("t1"), 0);
+            __int64 t2 = pMsg->GetInt64(_T("t2"), 0);
+            __int64 t3 = (__int64)CtrlNowMs();
+            if (t0 > 0 && t1 > 0 && t2 > 0 && t3 >= t0)
+            {
+                int off = (int)(((t1 - t0) + (t2 - t3)) / 2);
+                int rtt = (int)((t3 - t0) - (t2 - t1));
+                if (rtt < 0) rtt = 0;
+                m_mapSyncSamples[nRow].push_back(std::make_pair(off, rtt));
+                if ((int)m_mapSyncSamples[nRow].size() < 5)
+                {
+                    SendSyncReq(nRow);
+                }
+                else
+                {
+                    std::vector<std::pair<int,int> > v = m_mapSyncSamples[nRow];
+                    std::sort(v.begin(), v.end());
+                    int mOff = v[v.size()/2].first, mRtt = v[v.size()/2].second;
+                    m_hostStats[nRow].syncOffset = mOff;
+                    m_hostStats[nRow].syncRtt = mRtt;
+                    CString s1, s2; s1.Format(_T("%d"), mOff); s2.Format(_T("%d"), mRtt);
+                    m_lstHosts.SetItemText(nRow, 12, s1);
+                    m_lstHosts.SetItemText(nRow, 13, s2);
+                    CCtrlMsg r; r.m_type = _T("sync_result");
+                    r.SetInt(_T("offset"), mOff); r.SetInt(_T("rtt"), mRtt);
+                    if (m_clients[nRow]) m_clients[nRow]->Send(r);
+                    CString e; e.Format(_T("对时完成：%s 偏差 %d ms，RTT %d ms（5 次取中位）。"),
+                        (LPCTSTR)m_lstHosts.GetItemText(nRow, 1), mOff, mRtt);
+                    AppendEvent(e);
+                    m_mapSyncSamples[nRow].clear();
+                }
+            }
+        }
+        delete pMsg;
+        return 0;
+    }
     else if (pMsg->m_type == _T("status"))
     if (pMsg->m_type == _T("status"))
     {
@@ -1470,6 +1530,10 @@ void CMultiHostCtrlDlg::OnHeartbeatAll()
     CString sEvt;
     sEvt.Format(_T("已发出开始心跳指令：%d 台主机受理，%d 台未勾选。"), nSent, nSkip);
     AppendEvent(sEvt);
+    // TD-006: start a time-sync round for connected checked hosts
+    for (size_t i = 0; i < m_clients.size(); ++i)
+        if (WantRow((int)i) && m_clients[i] && m_clients[i]->IsConnected())
+            StartSyncRound((int)i);
     if (WantLocalRow())
     {
         int nLocal = GetLocalCount();
@@ -1543,6 +1607,23 @@ void CMultiHostCtrlDlg::DoPhase(int nPhase)
     AppendEvent(sEvt);
 }
 
+// TD-006: send one time-sync probe to a connected host
+void CMultiHostCtrlDlg::SendSyncReq(int nRow)
+{
+    if (nRow < 0 || nRow >= (int)m_clients.size() || !m_clients[nRow] || !m_clients[nRow]->IsConnected()) return;
+    CCtrlMsg q; q.m_type = _T("sync_req");
+    __int64 t0 = (__int64)CtrlNowMs();
+    q.SetInt64(_T("t0"), t0);
+    m_mapSyncT0[nRow] = t0;
+    m_clients[nRow]->Send(q);
+}
+
+void CMultiHostCtrlDlg::StartSyncRound(int nRow)
+{
+    m_mapSyncSamples[nRow].clear();
+    SendSyncReq(nRow);
+}
+
 void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
 {
         if (nIDEvent == 302)   // v26: 本机行整行跟随主界面（台数/前缀/起始IP/起始编号/版本）
@@ -1602,6 +1683,22 @@ void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
         if (bRunning && m_bPlatEnabled && m_nPlatAutoMin > 0 &&
             (GetTickCount() - m_dwPlatLastRun) >= (DWORD)m_nPlatAutoMin * 60000)
             RunPlatformCollect(TRUE);
+        return;
+    }
+    if (nIDEvent == 304)   // TD-006: periodic time sync while scenario running
+    {
+        bool bRunning = (g_nActiveHbThreads > 0);
+        if (!bRunning)
+        {
+            CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
+            if (pMain && pMain->m_bLocalSceneOn) bRunning = true;
+        }
+        if (bRunning)
+        {
+            for (size_t i = 0; i < m_clients.size(); ++i)
+                if (m_clients[i] && m_clients[i]->IsConnected())
+                    StartSyncRound((int)i);
+        }
         return;
     }
     CDialog::OnTimer(nIDEvent);

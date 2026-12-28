@@ -301,6 +301,8 @@ extern volatile LONG64 g_nPolicyInstr64;
 extern volatile LONG64 g_nPolicyExecOk64;
 extern volatile LONG64 g_nPolicyExecFail64;
 volatile LONG64 g_nRegFail64  = 0;  // 注册失败次数
+volatile LONG g_nSyncOffsetMs = 0;   // TD-006: last measured clock offset vs master (ms)
+volatile LONG g_nSyncRttMs    = 0;   // TD-006: last measured RTT vs master (ms)
 
 
 
@@ -14677,6 +14679,8 @@ void CWLServerTestDlg::SendStatus()
 	msg.SetInt64(_T("policy_instr"),    (__int64)g_nPolicyInstr64);
 	msg.SetInt64(_T("policy_exec_ok"),  (__int64)g_nPolicyExecOk64);
 	msg.SetInt64(_T("policy_exec_fail"),(__int64)g_nPolicyExecFail64);
+	msg.SetInt(_T("sync_offset_ms"), (int)g_nSyncOffsetMs);
+	msg.SetInt(_T("sync_rtt_ms"), (int)g_nSyncRttMs);
 	CString sAgentPlat; m_ServerIPAddress.GetWindowText(sAgentPlat);
 	msg.Set(_T("plat"), sAgentPlat);
 	msg.Set(_T("task"), GetActiveTaskText());   // v34: 上报实际运行任务
@@ -14767,6 +14771,21 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 			reply.Set(_T("stage"), _T("arming"));
 			AgentBanner(_T("对时等待"));
 		}
+	else if (pMsg->m_type == _T("sync_req"))
+	{
+		// TD-006: time-sync probe; t1=recv time, t2=reply time (epoch ms)
+		reply.m_type = _T("sync_ack");
+		reply.SetInt64(_T("t0"), pMsg->GetInt64(_T("t0"), 0));
+		reply.SetInt64(_T("t1"), (__int64)NowEpochMs());
+		reply.SetInt64(_T("t2"), (__int64)NowEpochMs());
+	}
+	else if (pMsg->m_type == _T("sync_result"))
+	{
+		g_nSyncOffsetMs = pMsg->GetInt(_T("offset"), 0);
+		g_nSyncRttMs = pMsg->GetInt(_T("rtt"), 0);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("sync"));
+	}
 		else
 		{
 			reply.m_type = _T("ack");
@@ -15139,6 +15158,8 @@ StatsSample CWLServerTestDlg::BuildStatsSample(int nOnline, int nRegOk)
 	s.policy_instr = (long long)g_nPolicyInstr64;
 	s.policy_exec_ok = (long long)g_nPolicyExecOk64;
 	s.policy_exec_fail = (long long)g_nPolicyExecFail64;
+	s.sync_offset_ms = (int)g_nSyncOffsetMs;
+	s.sync_rtt_ms = (int)g_nSyncRttMs;
 	return s;
 }
 

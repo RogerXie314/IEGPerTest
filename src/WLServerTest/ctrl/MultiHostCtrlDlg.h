@@ -74,6 +74,7 @@ private:
     {
         int online, target, regOk, regThis, hbSent, hbAck, cfgSent, cfgOk, cfgFail, cfgPartial, logSent, fileSent;
         int policyRecv, policyAck;   // v35: 策略接收/回执成功
+        int syncOffset = 0, syncRtt = 0;   // TD-006: median clock offset / RTT (ms)
         HostStat() : online(0), target(0), regOk(0), regThis(0), hbSent(0), hbAck(0), cfgSent(0), cfgOk(0), cfgFail(0), cfgPartial(0), logSent(0), fileSent(0), policyRecv(0), policyAck(0) {}
     };
     std::map<int, HostStat> m_hostStats;
@@ -91,6 +92,11 @@ private:
     void SetAllChecked();              // v27: 默认全选
     void MergeLocalStats();
     int m_nLocalPending;
+    // TD-006: time sync (master side)
+    void SendSyncReq(int nRow);
+    void StartSyncRound(int nRow);
+    std::map<int, __int64> m_mapSyncT0;
+    std::map<int, std::vector<std::pair<int,int> > > m_mapSyncSamples;
     // TD-001: 平台 SSH 日志采集（ini [PlatformSSH]）
     void ReadPlatCfg();
     BOOL WritePlatJson(CString& sJsonPath);

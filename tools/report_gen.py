@@ -91,6 +91,8 @@ def load_stats(path):
                     "policy_instr": int(float(r.get("policy_instr") or 0)),
                     "policy_exec_ok": int(float(r.get("policy_exec_ok") or 0)),
                     "policy_exec_fail": int(float(r.get("policy_exec_fail") or 0)),
+                    "sync_offset_ms": int(float(r.get("sync_offset_ms") or 0)),
+                    "sync_rtt_ms": int(float(r.get("sync_rtt_ms") or 0)),
                 })
             except (TypeError, ValueError):
                 continue
@@ -102,7 +104,7 @@ def aggregate(rows, target):
     """按时间点聚合多台机器的计数，并给出分主机明细。"""
     KEYS = ("online", "reg_ok", "reg_fail", "hb_sent", "hb_ack", "hb_fail",
             "cfg_sent", "cfg_ok", "cfg_partial", "cfg_retry", "cfg_fail",
-            "log_sent", "file_sent", "policy_recv", "policy_ack", "policy_instr", "policy_exec_ok", "policy_exec_fail")
+            "log_sent", "file_sent", "policy_recv", "policy_ack", "policy_instr", "policy_exec_ok", "policy_exec_fail", "sync_offset_ms", "sync_rtt_ms")
     by_ts = defaultdict(lambda: defaultdict(int))
     for r in rows:
         for k in KEYS:
@@ -219,6 +221,10 @@ def aggregate(rows, target):
            "instr": total("policy_instr"), "ok": total("policy_exec_ok"), "fail": total("policy_exec_fail")}
     pol["rate"] = (pol["ok"] / (pol["ok"] + pol["fail"]) * 100.0) if (pol["ok"] + pol["fail"]) else None
 
+    sync = {}
+    for r in rows:
+        sync[r["host"]] = {"offset": r["sync_offset_ms"], "rtt": r["sync_rtt_ms"]}
+
     return {
         "online_peak": online_peak,
         "online_rate": online_rate,
@@ -242,6 +248,7 @@ def aggregate(rows, target):
         "missing": missing,
         "biz": biz,
         "policy": pol,
+        "sync": sync,
         "rows": len(rows),
         "first_ts": rows[0]["ts"] if rows else "",
         "last_ts": rows[-1]["ts"] if rows else "",
@@ -545,6 +552,18 @@ def write_html(agg, scn, out_path, ts_label, img_b64, cjk_font, plat=None):
         _pol_cell(pol.get("recv")), _pol_cell(pol.get("ack")), _pol_cell(pol.get("instr")),
         _pol_cell(pol.get("ok")), _pol_cell(pol.get("fail")), _pol_cell(pol.get("rate"), True))
 
+    # TD-006: 对时（每主机最近一次测量；无数据标未采集）
+    sync = agg.get("sync", {})
+    if sync:
+        srows = "".join("<tr><td>{}</td><td class='v'>{}</td><td class='v'>{}</td></tr>".format(
+            h, v["offset"], v["rtt"]) for h, v in sorted(sync.items()))
+        sync_html = ("<table><thead><tr><th>主机</th><th>时钟偏差(ms)</th><th>RTT(ms)</th></tr></thead>"
+                     "<tbody>" + srows + "</tbody></table>"
+                     "<p class='note'>5 次采样取中位；offset=((t1-t0)+(t2-t3))/2，RTT=(t3-t0)-(t2-t1)；"
+                     "正值表示被控时钟快于主控。校正虚拟时钟未实现（当前仅测量/展示/入台账）。</p>")
+    else:
+        sync_html = '<p class="warn">对时未采集：台账无 sync 测量数据（需主控/被控在线并开始心跳后自动对时）。</p>' 
+
     # 平台侧日志（TD-001）
     if not plat:
         plat_html = ('<p class="warn">平台侧日志未采集：未配置 tools/platform_ssh.json，'
@@ -595,6 +614,8 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 {biz}
 <h2 style="font-size:16px;margin:22px 0 8px">策略对账（TD-005）</h2>
 {policy}
+<h2 style="font-size:16px;margin:22px 0 8px">对时（TD-006）</h2>
+{sync}
 <h2 style="font-size:16px;margin:22px 0 8px">在线数曲线</h2>
 {chart}
 <h2 style="font-size:16px;margin:22px 0 8px">日志 EPS 曲线</h2>
@@ -611,7 +632,7 @@ td.v{{text-align:right;font-variant-numeric:tabular-nums}}
 </body></html>""".format(
         name=scn.get("name", "-"), ts=ts_label,
         t0=agg["first_ts"], t1=agg["last_ts"], kpi=kpi_html, chart=chart_html,
-        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html, policy=pol_html)
+        eps=eps_html, hosts=host_html, plat=plat_html, miss=miss_html, biz=biz_html, policy=pol_html, sync=sync_html)
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)

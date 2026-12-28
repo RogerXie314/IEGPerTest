@@ -61,7 +61,7 @@ void CStatsCollector::WriteHeader()
     if (m_fp == NULL) return;
     fputs("ts,host,scenario,online,reg_ok,reg_fail,hb_sent,hb_ack,hb_fail,"
           "cfg_sent,cfg_ok,cfg_partial,cfg_retry,cfg_fail,log_sent,file_sent,"
-          "policy_recv,policy_ack,policy_instr,policy_exec_ok,policy_exec_fail,threads,handles,cpu,mem_mb\r\n", m_fp);
+          "policy_recv,policy_ack,policy_instr,policy_exec_ok,policy_exec_fail,threads,handles,cpu,mem_mb,sync_offset_ms,sync_rtt_ms\r\n", m_fp);
     fflush(m_fp);
     m_bHeader = TRUE;
 }
@@ -78,7 +78,7 @@ void CStatsCollector::Sample(const StatsSample& s)
                     s.online, s.reg_ok, s.reg_fail, s.hb_sent, s.hb_ack, s.hb_fail,
                     s.cfg_sent, s.cfg_ok, s.cfg_partial, s.cfg_retry, s.cfg_fail,
                     s.log_sent, s.file_sent, s.policy_recv, s.policy_ack, s.policy_instr, s.policy_exec_ok, s.policy_exec_fail,
-                    0, 0, 0, 0);
+                    0, 0, 0, 0, s.sync_offset_ms, s.sync_rtt_ms);
         fputs((LPCSTR)line, m_fp);
         fflush(m_fp);
     }
