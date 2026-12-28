@@ -3,7 +3,7 @@
 #include "AddHostDlg.h"
 
 CAddHostDlg::CAddHostDlg(CWnd* pParent)
-	: CDialog(CAddHostDlg::IDD, pParent), m_count(2000)
+	: CDialog(CAddHostDlg::IDD, pParent), m_count(0)
 {
 }
 
@@ -26,12 +26,6 @@ void CAddHostDlg::OnOK()
 	{
 		SetDlgItemText(IDC_AH_TIP, _T("请输入被控地址（IP 或 IP:端口）"));
 		if (CWnd* p = GetDlgItem(IDC_AH_ADDR)) p->SetFocus();
-		return;
-	}
-	if (m_count <= 0)
-	{
-		SetDlgItemText(IDC_AH_TIP, _T("台数必须大于 0"));
-		if (CWnd* p = GetDlgItem(IDC_AH_COUNT)) p->SetFocus();
 		return;
 	}
 	CDialog::OnOK();

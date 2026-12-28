@@ -15018,6 +15018,28 @@ LRESULT CWLServerTestDlg::OnAgentMsg(WPARAM wParam, LPARAM lParam)
 		reply.SetInt(_T("eof"), 1);
 		AgentBanner(nRows > 0 ? _T("台账已回传") : _T("台账为空"));
 	}
+	else if (pMsg->m_type == _T("get_cfg"))
+	{
+		// v41: 供主控端按 IP 拉取本机已有注册配置；无历史配置则 has_cfg=0
+		CProfileConfig* pCfg = CProfileConfig::GetProfileConfigInstance();
+		int nCnt = pCfg->ReadTotalClientCount_FromIni();
+		CString sPf = pCfg->ReadEachClientIdPrefix_FromIni();
+		CString sIp = pCfg->ReadClientStartIp_FromIni();
+		int nNo = _ttoi(pCfg->ReadClientStartNum_FromIni());
+		BOOL bHas = (nCnt > 0 && !sPf.IsEmpty() && !sIp.IsEmpty() && nNo > 0);
+		reply.m_type = _T("ack");
+		reply.Set(_T("stage"), _T("cfg"));
+		reply.SetInt(_T("has_cfg"), bHas ? 1 : 0);
+		reply.SetInt(_T("count"), nCnt);
+		reply.Set(_T("prefix"), sPf);
+		reply.Set(_T("start_ip"), sIp);
+		reply.SetInt(_T("start_no"), nNo);
+		reply.Set(_T("srv_ip"), m_strServerIP);
+		reply.SetInt(_T("srv_port"), _ttoi(m_strServerPort));
+		reply.SetInt(_T("reg_ok"), (int)g_nTotalRegistered_ClientCount);
+		reply.SetInt(_T("online"), (int)g_nHeartBeatSending_ClientCount);
+		AgentBanner(bHas ? _T("配置已上报") : _T("无历史配置"));
+	}
 	else
 	{
 		reply.m_type = _T("ack");

@@ -804,6 +804,24 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
     CCtrlMsg* pMsg = (CCtrlMsg*)lParam;
     if (pMsg == NULL) return 0;
 
+    if (pMsg->m_type == _T("hello_ack"))
+    {
+        // v41: 连接成功即向被控端拉取已有注册配置（有则填充本行，无则置空待填）
+        CControlClient* pCli = (CControlClient*)wParam;
+        int nRow = -1;
+        for (size_t i = 0; i < m_clients.size(); ++i)
+            if (m_clients[i] == pCli) { nRow = (int)i; break; }
+        if (nRow >= 0)
+        {
+            m_lstHosts.SetItemText(nRow, 2, _T("已连接"));
+            CCtrlMsg q; q.m_type = _T("get_cfg");
+            pCli->Send(q);
+            AppendEvent(_T("已连接：正在从被控端拉取已有注册配置…"));
+        }
+        delete pMsg;
+        return 0;
+    }
+    else if (pMsg->m_type == _T("status"))
     if (pMsg->m_type == _T("status"))
     {
         CControlClient* pCli = (CControlClient*)wParam;
@@ -825,6 +843,11 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
         st.policyAck  = (int)pMsg->GetInt64(_T("policy_ack"), 0);        if (nRow >= 0)
         {
             st.target = _ttoi(m_lstHosts.GetItemText(nRow, 7));
+            if (st.target == 0)
+            {
+                int nRegOk = pMsg->GetInt(_T("reg_ok"), 0);
+                if (nRegOk > 0) st.target = nRegOk;
+            }
             bool bFirst = (m_hostStats.find(nRow) == m_hostStats.end());
             m_hostStats[nRow] = st;
             if (bFirst)
@@ -933,6 +956,45 @@ LRESULT CMultiHostCtrlDlg::OnCtrlMsg(WPARAM wParam, LPARAM lParam)
     else if (pMsg->m_type == _T("ack"))
     {
         CString sStage = pMsg->Get(_T("stage"));
+        if (sStage == _T("cfg"))
+        {
+            CControlClient* pCli = (CControlClient*)wParam;
+            int nRow = -1;
+            for (size_t i = 0; i < m_clients.size(); ++i)
+                if (m_clients[i] == pCli) { nRow = (int)i; break; }
+            if (nRow >= 0)
+            {
+                int nHas = pMsg->GetInt(_T("has_cfg"), 0);
+                if (nHas)
+                {
+                    CString sPf = pMsg->Get(_T("prefix"));
+                    CString sIp = pMsg->Get(_T("start_ip"));
+                    int nNo = pMsg->GetInt(_T("start_no"), 0);
+                    int nCnt = pMsg->GetInt(_T("count"), 0);
+                    int nOnline = pMsg->GetInt(_T("online"), 0);
+                    m_lstHosts.SetItemText(nRow, 3, sPf);
+                    m_lstHosts.SetItemText(nRow, 4, sIp);
+                    CString sNo; sNo.Format(_T("%d"), nNo);
+                    m_lstHosts.SetItemText(nRow, 5, sNo);
+                    m_lstHosts.SetItemText(nRow, 7, MakeCntOnline(nCnt, nOnline));
+                    m_lstHosts.SetItemText(nRow, 2, _T("配置已拉取"));
+                    CString s;
+                    s.Format(_T("已从被控端拉取配置：前缀 %s，起始IP %s，起始编号 %d，%d 台（在线 %d）。"),
+                        (LPCTSTR)sPf, (LPCTSTR)sIp, nNo, nCnt, nOnline);
+                    AppendEvent(s);
+                }
+                else
+                {
+                    m_lstHosts.SetItemText(nRow, 3, _T(""));
+                    m_lstHosts.SetItemText(nRow, 4, _T(""));
+                    m_lstHosts.SetItemText(nRow, 5, _T(""));
+                    m_lstHosts.SetItemText(nRow, 2, _T("无配置，请填写"));
+                    AppendEvent(_T("被控端无历史注册配置：请在本行填写前缀/起始IP/起始编号/台数后再开始。"));
+                }
+                RefreshSummary();
+            }
+        }
+        else if (sStage == _T("apply_config"))
         if (sStage == _T("apply_config"))
         {
             CControlClient* pCli = (CControlClient*)wParam;
