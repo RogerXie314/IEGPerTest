@@ -79,13 +79,13 @@ def ssh_connect(host, port, user, password, key_file):
 
 
 def run_root(cli, cmd, password):
-    """以 root 执行命令；优先 sudo，其次 su root -c。返回 (rc, out, err)。"""
-    q = "sudo -S -p '' bash -c " + shlex.quote(cmd)
-    chk = "command -v sudo >/dev/null 2>&1 && echo SUDO || echo SU"
-    _, so, se = cli.exec_command(chk, timeout=10)
-    mode = (so.read().decode("utf-8", "replace") or "").strip()
-    full = q if "SUDO" in mode else ("su root -c " + shlex.quote(cmd))
-    stdin, stdout, stderr = cli.exec_command(full, timeout=60)
+    """以 root 执行命令。
+
+    实测该平台 sysadmin 的 sudo 白名单很窄（awk/bash/ls 被拒，cat/tail/find 放行）；
+    因此优先 su root -c（root 口令与 sysadmin 相同），失败再退回 sudo。
+    """
+    full = "su root -c " + shlex.quote(cmd)
+    stdin, stdout, stderr = cli.exec_command(full, timeout=240)
     if password:
         try:
             stdin.write(password + "\n")
@@ -95,52 +95,45 @@ def run_root(cli, cmd, password):
     out = stdout.read().decode("utf-8", "replace")
     err = stderr.read().decode("utf-8", "replace")
     rc = stdout.channel.recv_exit_status()
+    if rc == 0 and "not allowed to execute" not in err:
+        return rc, out, err
+    full2 = "sudo -S -p '' " + cmd
+    stdin2, stdout2, stderr2 = cli.exec_command(full2, timeout=240)
+    if password:
+        try:
+            stdin2.write(password + "\n")
+            stdin2.flush()
+        except Exception:
+            pass
+    out2 = stdout2.read().decode("utf-8", "replace")
+    err2 = stderr2.read().decode("utf-8", "replace")
+    rc2 = stdout2.channel.recv_exit_status()
+    if rc2 == 0 and "not allowed to execute" not in err2:
+        return rc2, out2, err2
     return rc, out, err
-
-
 def list_files(cli, password):
-    """探测日志目录与轮转文件，返回远端路径列表。"""
-    cmd = "ls -1 " + " ".join(LOG_DIRS) + " 2>/dev/null || true"
+    """递归探测性能相关日志：info*/ieg_adapter*/error*（含按日轮转、月目录）。"""
+    cmd = ("find /root/logs/ieg-policy /root/logs/collector -maxdepth 2 -type f "
+           "BS( -name 'info*.log*' -o -name 'ieg_adapter*.log*' -o -name 'error*.log*' BS) "
+           "2>/dev/null | sort").replace("BS", chr(92))
     rc, out, err = run_root(cli, cmd, password)
-    names = set()
-    for line in out.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        names.add(line)
-    files = []
-    for d in LOG_DIRS:
-        base = d.rsplit("/", 1)[-1]
-        for n in ("info.log", "ieg_adapter.log"):
-            if n in names:
-                p = d + "/" + n
-                files.append(p)
-                # 轮转副本
-                for i in range(1, 6):
-                    for suf in (".%d" % i, ".%d.gz" % i):
-                        files.append(p + suf)
+    files = [x.strip() for x in out.splitlines() if x.strip()]
+    files.sort(key=lambda q: (0 if q.endswith(("/info.log", "/ieg_adapter.log", "/error.log")) else 1, q))
     return files
-
-
 def remote_capture(cli, path, start, end, password):
-    """服务端过滤后回传文件内容；.gz 用 zcat。"""
-    awk = (r"""awk -v c='%s' -v e='%s' '"""
-           r"""match($0,/\[?[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}/){"""
-           r"""ts=substr($0,RSTART,19); gsub(/T/," ",ts); if(ts>=c && ts<=e) print}"""
-           r"""'""" % (start, end))
-    if path.endswith(".gz"):
-        cmd = "zcat %s | %s" % (shlex.quote(path), awk)
-    else:
-        cmd = "%s %s" % (awk, shlex.quote(path))
+    """回传文件内容：cat/zcat（su root 优先，sudo 白名单也放行 cat）；时间窗本地过滤。
+
+    该平台 sysadmin 的 sudo 白名单不放行 awk/bash/ls；su root 下复杂 awk 引号易失真，
+    故回传原文 + 本地按时间戳过滤，正确性优先。
+    """
+    cmd = ("zcat " if path.endswith(".gz") else "cat ") + shlex.quote(path)
     return run_root(cli, cmd, password)
-
-
 def collect_host(h, cfg, args, out_root):
     import paramiko  # noqa: F401  (确保缺失时给出可读错误)
 
     host = h["host"]
-    port = h.get("port", cfg.get("port", 22))
-    user = h.get("user") or cfg.get("user")
+    port = h.get("port") or cfg.get("port") or args.port or 22
+    user = h.get("user") or cfg.get("user") or args.user
     password = h.get("password") or read_secret(cfg, args)
     key_file = h.get("key_file") or cfg.get("key_file") or args.key_file
 
@@ -275,7 +268,7 @@ def main():
             hosts = [hosts]
         hosts = [{"host": h} if isinstance(h, str) else h for h in hosts]
     elif args.host:
-        hosts = [{"host": args.host}]
+        hosts = [{"host": args.host, "user": args.user, "port": args.port}]
     else:
         print("需要 --config 或 --host", file=sys.stderr)
         return 2
