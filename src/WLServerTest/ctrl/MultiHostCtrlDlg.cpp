@@ -70,6 +70,8 @@ BOOL CMultiHostCtrlDlg::OnInitDialog()
     SetAllChecked();
     FillScenarios();
     SetTimer(302, 2000, NULL);
+    ReadPlatCfg();
+    SetTimer(303, 60000, NULL);
     // v24: top address/count inputs removed from console
     SetDlgItemText(IDC_MH_ST_PHASE, _T("步骤 0/4 就绪"));
     // v23: EPS/QPS/并发 inputs removed from console UI
@@ -631,6 +633,8 @@ static bool sFileExists(const CString& sPath)
 }
 
 // 在 PATH 与常见安装目录中查找 Python（python.exe 优先，其次 py.exe -3）
+extern volatile LONG g_nActiveHbThreads;
+
 static bool FindPythonExe(CString& sExe, CString& sPreArgs)
 {
     TCHAR buf[MAX_PATH] = { 0 };
@@ -708,6 +712,17 @@ void CMultiHostCtrlDlg::OnExport()
             _ftprintf(fp, _T("  %s: %d 行\r\n"), (LPCTSTR)it->first, it->second);
         fclose(fp);
     }
+
+    // TD-001: 导出报告前先做一次平台日志补差（配置启用时等待采集完成，最多 300 秒）
+    if (m_bPlatEnabled)
+    {
+        if (RunPlatformCollect(FALSE))
+        {
+            AppendEvent(_T("平台日志采集中，报告等待采集完成（最多 300 秒）…"));
+            WaitPlatformCollect(300000);
+        }
+    }
+
 
     // v39: 导出后直接调用本机 Python 生成报告（修正路径转义；不再只提示手工执行）
     CString sPy = ExeDir() + _T("\\tools\\report_gen.py");
@@ -1564,6 +1579,31 @@ void CMultiHostCtrlDlg::OnTimer(UINT_PTR nIDEvent)
         DoPhase(4);
         return;
     }
+    if (nIDEvent == 303)
+    {
+        if (m_bPlatRunning && m_piPlat.hProcess)
+        {
+            if (WaitForSingleObject(m_piPlat.hProcess, 0) == WAIT_OBJECT_0)
+            {
+                DWORD code = 0; GetExitCodeProcess(m_piPlat.hProcess, &code);
+                CloseHandle(m_piPlat.hThread); CloseHandle(m_piPlat.hProcess);
+                m_piPlat.hThread = NULL; m_piPlat.hProcess = NULL; m_bPlatRunning = FALSE;
+                CString s; s.Format(_T("平台日志采集结束：退出码 %lu；输出 %s\\stats\\platform（日志 platform_collect_auto.log）。"), code, (LPCTSTR)ExeDir());
+                AppendEvent(s);
+            }
+            return;
+        }
+        bool bRunning = (g_nActiveHbThreads > 0);
+        if (!bRunning)
+        {
+            CWLServerTestDlg* pMain = (CWLServerTestDlg*)GetParent();
+            if (pMain && pMain->m_bLocalSceneOn) bRunning = true;
+        }
+        if (bRunning && m_bPlatEnabled && m_nPlatAutoMin > 0 &&
+            (GetTickCount() - m_dwPlatLastRun) >= (DWORD)m_nPlatAutoMin * 60000)
+            RunPlatformCollect(TRUE);
+        return;
+    }
     CDialog::OnTimer(nIDEvent);
 }
 
@@ -1690,4 +1730,175 @@ void CMultiHostCtrlDlg::WriteLocalCfgToMain(const CfgProfile& c)
     // 让主界面 DDX 成员与控件一致（注册取前缀/起始编号用成员值）
     if (!pMain->UpdateData(TRUE))
         AppendEvent(_T("提示：主界面部分字段未同步为成员值，请检查主界面输入后再注册。"));
+}
+// ---------------- TD-001: 平台 SSH 日志采集 ----------------
+void CMultiHostCtrlDlg::ReadPlatCfg()
+{
+    CString sIni = ExeDir() + _T("\\WLServerTest.ini");
+    int nEnabled = GetPrivateProfileInt(_T("PlatformSSH"), _T("Enabled"), -1, sIni);
+    if (nEnabled < 0)
+    {
+        WritePrivateProfileString(_T("PlatformSSH"), _T("Enabled"), _T("0"), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("Hosts"), _T(""), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("Port"), _T("22"), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("User"), _T("sysadmin"), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("KeyFile"), _T(""), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("PasswordFile"), _T(""), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("PasswordEnv"), _T("PLATFORM_SSH_PASSWORD"), sIni);
+        WritePrivateProfileString(_T("PlatformSSH"), _T("AutoMinutes"), _T("0"), sIni);
+    }
+    m_bPlatEnabled = GetPrivateProfileInt(_T("PlatformSSH"), _T("Enabled"), 0, sIni) > 0;
+    m_nPlatPort = GetPrivateProfileInt(_T("PlatformSSH"), _T("Port"), 22, sIni);
+    m_nPlatAutoMin = GetPrivateProfileInt(_T("PlatformSSH"), _T("AutoMinutes"), 0, sIni);
+    TCHAR buf[2048];
+    GetPrivateProfileString(_T("PlatformSSH"), _T("Hosts"), _T(""), buf, 2048, sIni); m_sPlatHosts = buf; m_sPlatHosts.Trim();
+    GetPrivateProfileString(_T("PlatformSSH"), _T("User"), _T(""), buf, 2048, sIni); m_sPlatUser = buf; m_sPlatUser.Trim();
+    GetPrivateProfileString(_T("PlatformSSH"), _T("KeyFile"), _T(""), buf, 2048, sIni); m_sPlatKeyFile = buf; m_sPlatKeyFile.Trim();
+    GetPrivateProfileString(_T("PlatformSSH"), _T("PasswordFile"), _T(""), buf, 2048, sIni); m_sPlatPwdFile = buf; m_sPlatPwdFile.Trim();
+    GetPrivateProfileString(_T("PlatformSSH"), _T("PasswordEnv"), _T(""), buf, 2048, sIni); m_sPlatPwdEnv = buf; m_sPlatPwdEnv.Trim();
+}
+
+static CString JsonEsc(const CString& s)
+{
+    CString r = s;
+    r.Replace(_T("\\"), _T("\\\\"));
+    r.Replace(_T("\""), _T("\\\""));
+    return r;
+}
+
+BOOL CMultiHostCtrlDlg::WritePlatJson(CString& sJsonPath)
+{
+    sJsonPath = ExeDir() + _T("\\tools\\platform_ssh.json");
+    CStringArray hosts;
+    int s = 0;
+    while (s < m_sPlatHosts.GetLength())
+    {
+        int c = m_sPlatHosts.Find(_T(','), s);
+        CString item = (c < 0) ? m_sPlatHosts.Mid(s) : m_sPlatHosts.Mid(s, c - s);
+        item.Trim();
+        if (!item.IsEmpty()) hosts.Add(item);
+        if (c < 0) break;
+        s = c + 1;
+    }
+    if (hosts.GetSize() == 0) return FALSE;
+    CString sHostsJson;
+    for (int i = 0; i < hosts.GetSize(); ++i)
+    {
+        if (i) sHostsJson += _T(",");
+        sHostsJson += _T("\"") + JsonEsc(hosts[i]) + _T("\"");
+    }
+    FILE* fp = NULL;
+    if (_tfopen_s(&fp, sJsonPath, _T("w")) != 0 || fp == NULL) return FALSE;
+    _ftprintf(fp,
+        _T("{\n  \"port\": %d,\n  \"user\": \"%s\",\n  \"password_env\": \"%s\",\n  \"password_file\": \"%s\",\n  \"key_file\": \"%s\",\n  \"hosts\": [%s]\n}\n"),
+        m_nPlatPort, (LPCTSTR)JsonEsc(m_sPlatUser), (LPCTSTR)JsonEsc(m_sPlatPwdEnv),
+        (LPCTSTR)JsonEsc(m_sPlatPwdFile), (LPCTSTR)JsonEsc(m_sPlatKeyFile), (LPCTSTR)sHostsJson);
+    fclose(fp);
+    return TRUE;
+}
+
+BOOL CMultiHostCtrlDlg::BuildPlatWindow(CString& sFrom, CString& sTo)
+{
+    sTo = CTime::GetCurrentTime().Format(_T("%Y-%m-%d %H:%M:%S"));
+    sFrom.Empty();
+    CStdioFile f;
+    CString sPath = ExeDir() + _T("\\stats\\merged_stats.csv");
+    if (f.Open(sPath, CFile::modeRead | CFile::typeText))
+    {
+        CString line; bool bFirst = true;
+        while (f.ReadString(line))
+        {
+            line.Trim();
+            if (line.IsEmpty()) continue;
+            int p = line.Find(_T(','));
+            if (p <= 0) continue;
+            CString ts = line.Left(p);
+            if (ts.CompareNoCase(_T("ts")) == 0) continue;
+            if (bFirst) { sFrom = ts; bFirst = false; }
+            sTo = ts;
+        }
+        f.Close();
+    }
+    if (sFrom.IsEmpty())
+        sFrom = (CTime::GetCurrentTime() - CTimeSpan(1, 0, 0, 0)).Format(_T("%Y-%m-%d %H:%M:%S"));
+    return TRUE;
+}
+
+BOOL CMultiHostCtrlDlg::RunPlatformCollect(BOOL bAuto)
+{
+    if (m_bPlatRunning) return TRUE;
+    ReadPlatCfg();
+    if (!m_bPlatEnabled)
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集未启用：在 WLServerTest.ini 的 [PlatformSSH] 设 Enabled=1、Hosts=平台IP。"));
+        return FALSE;
+    }
+    if (m_sPlatHosts.IsEmpty())
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集缺少 Hosts：请在 [PlatformSSH] 填平台 IP（多个用逗号分隔）。"));
+        return FALSE;
+    }
+    CString sJson;
+    if (!WritePlatJson(sJson))
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集配置写入失败：请检查 tools 目录可写。"));
+        return FALSE;
+    }
+    CString sPy = ExeDir() + _T("\\tools\\platform_log_collect.py");
+    if (::GetFileAttributes(sPy) == INVALID_FILE_ATTRIBUTES)
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集缺少脚本 tools\\platform_log_collect.py。"));
+        return FALSE;
+    }
+    CString sPyExe, sPyPre;
+    if (!FindPythonExe(sPyExe, sPyPre))
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集未启动：未找到 python.exe / py.exe。"));
+        return FALSE;
+    }
+    CString sFrom, sTo; BuildPlatWindow(sFrom, sTo);
+    CString sOut = ExeDir() + _T("\\stats\\platform");
+    CString sArgs;
+    sArgs.Format(_T("--config \"%s\" --from \"%s\" --to \"%s\" --out \"%s\""),
+        (LPCTSTR)sJson, (LPCTSTR)sFrom, (LPCTSTR)sTo, (LPCTSTR)sOut);
+    CString sCmd;
+    sCmd.Format(_T("\"%s\" %s \"%s\" %s"), (LPCTSTR)sPyExe, (LPCTSTR)sPyPre, (LPCTSTR)sPy, (LPCTSTR)sArgs);
+    CString sLog = ExeDir() + _T("\\stats\\platform_collect_auto.log");
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+    STARTUPINFO si = { sizeof(si) };
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    HANDLE hOut = ::CreateFile(sLog, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    si.hStdOutput = hOut; si.hStdError = hOut; si.hStdInput = NULL;
+    std::vector<TCHAR> cmd(sCmd.GetLength() + 1, 0);
+    _tcscpy_s(&cmd[0], cmd.size(), (LPCTSTR)sCmd);
+    BOOL ok = ::CreateProcess(NULL, &cmd[0], NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &m_piPlat);
+    if (hOut) ::CloseHandle(hOut);
+    if (!ok)
+    {
+        if (!bAuto) AppendEvent(_T("平台日志采集启动失败：CreateProcess 返回错误。"));
+        return FALSE;
+    }
+    m_bPlatRunning = TRUE;
+    m_dwPlatLastRun = GetTickCount();
+    CString s; s.Format(_T("平台日志采集已启动（窗口 %s ~ %s），后台执行，完成会在此提示。"), (LPCTSTR)sFrom, (LPCTSTR)sTo);
+    AppendEvent(s);
+    return TRUE;
+}
+BOOL CMultiHostCtrlDlg::WaitPlatformCollect(DWORD dwMs)
+{
+    if (!m_bPlatRunning || m_piPlat.hProcess == NULL) return TRUE;
+    DWORD w = WaitForSingleObject(m_piPlat.hProcess, dwMs);
+    DWORD code = 0;
+    if (w == WAIT_OBJECT_0) GetExitCodeProcess(m_piPlat.hProcess, &code);
+    CloseHandle(m_piPlat.hThread); CloseHandle(m_piPlat.hProcess);
+    m_piPlat.hThread = NULL; m_piPlat.hProcess = NULL; m_bPlatRunning = FALSE;
+    if (w != WAIT_OBJECT_0)
+    {
+        AppendEvent(_T("平台日志采集等待超时（300 秒），报告按已采集部分生成。"));
+        return FALSE;
+    }
+    CString s; s.Format(_T("平台日志采集完成（退出码 %lu）。"), code);
+    AppendEvent(s);
+    return code == 0;
 }

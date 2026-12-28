@@ -91,4 +91,16 @@ private:
     void SetAllChecked();              // v27: 默认全选
     void MergeLocalStats();
     int m_nLocalPending;
+    // TD-001: 平台 SSH 日志采集（ini [PlatformSSH]）
+    void ReadPlatCfg();
+    BOOL WritePlatJson(CString& sJsonPath);
+    BOOL BuildPlatWindow(CString& sFrom, CString& sTo);
+    BOOL RunPlatformCollect(BOOL bAuto);
+    BOOL WaitPlatformCollect(DWORD dwMs);
+    BOOL m_bPlatEnabled;
+    CString m_sPlatHosts, m_sPlatUser, m_sPlatKeyFile, m_sPlatPwdFile, m_sPlatPwdEnv;
+    int m_nPlatPort, m_nPlatAutoMin;
+    BOOL m_bPlatRunning;
+    PROCESS_INFORMATION m_piPlat;
+    DWORD m_dwPlatLastRun;
 };
